@@ -6,7 +6,7 @@ class AppToast {
   static void showToast({
     required String message,
     MsgType type = MsgType.info,
-    Function()? onTap,
+    VoidCallback? onTap,
     Duration duration = const Duration(seconds: 2),
   }) {
     try {
@@ -27,7 +27,8 @@ class AppToast {
       };
 
       final entry = OverlayEntry(
-        builder: (_) => _ToastWidget(message: message, color: color),
+        builder: (_) =>
+            _ToastWidget(message: message, color: color, onTap: onTap),
       );
 
       _current = entry;
@@ -50,8 +51,9 @@ class AppToast {
 class _ToastWidget extends StatelessWidget {
   final String message;
   final Color color;
+  final VoidCallback? onTap;
 
-  const _ToastWidget({required this.message, required this.color});
+  const _ToastWidget({required this.message, required this.color, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -61,22 +63,25 @@ class _ToastWidget extends StatelessWidget {
       right: 24,
       child: Material(
         color: Colors.transparent,
-        child: Align(
-          alignment: AlignmentDirectional.bottomCenter,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(99999),
-            ),
-            child: Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                decoration: TextDecoration.none,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Align(
+            alignment: AlignmentDirectional.bottomCenter,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(99999),
+              ),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  decoration: TextDecoration.none,
+                ),
               ),
             ),
           ),

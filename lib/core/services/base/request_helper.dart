@@ -3,15 +3,15 @@ part of '../services.dart';
 class RequestLock {
   bool _isLocked = false;
 
+  /// Returns `true` only for the request that acquired the lock.
   bool tryAcquire() {
-    if (_isLocked) {
-      return false;
-    }
+    if (_isLocked) return false;
 
     _isLocked = true;
     return true;
   }
 
+  /// Releases the lock so the next request can run.
   void release() {
     _isLocked = false;
   }
@@ -20,13 +20,15 @@ class RequestLock {
 class RequestHelper {
   const RequestHelper._();
 
-  static Future<void> execute<S, T extends LoadableResponse>({
+  static Future<void> execute<S, T extends LoadableResponse, R>({
     required void Function(S state) emit,
     required S Function({String? message, required RequestStatus status}) state,
     required T? Function() current,
     required void Function(T? value) setCurrent,
-    required Future<BackendResult<ApiResponse<Object?>>> Function() request,
-    required T Function(ApiResponse<Object?> response) fromResponse,
+    required Future<R> Function() request,
+    required bool Function(R result) isSuccess,
+    required T Function(R result) fromResponse,
+    String? Function(R result)? errorMessage,
     T? Function()? cachedCurrent,
     bool refresh = false,
     bool reset = false,
@@ -34,9 +36,7 @@ class RequestHelper {
     RequestLock? lock,
     bool Function()? isClosed,
   }) async {
-    if (lock != null && !lock.tryAcquire()) {
-      return;
-    }
+    if (lock != null && !lock.tryAcquire()) return;
 
     try {
       var currentValue = current();
@@ -51,6 +51,7 @@ class RequestHelper {
         if (cachedValue != null) {
           currentValue = cachedValue;
           setCurrent(cachedValue);
+
           _emitIfOpen(
             emit,
             state(status: RequestStatus.success),
@@ -71,32 +72,31 @@ class RequestHelper {
       );
 
       try {
-        final response = await request();
+        final result = await request();
 
-        final apiResponse = response.data;
-        if (apiResponse == null) {
+        if (!isSuccess(result)) {
           _emitIfOpen(
             emit,
             state(
               status: RequestStatus.failure,
-              message: response.failure?.safeMessage,
+              message: errorMessage?.call(result) ?? ErrorHandler.error(result),
             ),
             isClosed: isClosed,
           );
           return;
         }
 
-        final incoming = fromResponse(apiResponse);
+        final incoming = fromResponse(result);
 
-        final result = currentValue.mergeIncoming(
+        final merged = currentValue.mergeIncoming(
           incoming,
           refresh: refresh,
           reset: reset,
         );
 
-        setCurrent(result);
+        setCurrent(merged);
 
-        await onSuccess?.call(result);
+        await onSuccess?.call(merged);
 
         _emitIfOpen(
           emit,
@@ -118,8 +118,11 @@ class RequestHelper {
     }
   }
 
-  static Future<void>
-  executeAction<BaseState extends RequestState, ActionState extends BaseState>({
+  static Future<void> executeAction<
+    BaseState extends RequestState,
+    ActionState extends BaseState,
+    R
+  >({
     required void Function(BaseState state) emit,
     required ActionState Function({
       required RequestStatus status,
@@ -128,9 +131,13 @@ class RequestHelper {
       VoidCallback? onTap,
     })
     state,
-    required Future<BackendResult<ApiResponse<Object?>>> Function() request,
+    required Future<R> Function() request,
+    required bool Function(R result) isSuccess,
+    Object? Function(R result)? responseData,
+    String? Function(R result)? errorMessage,
     String? Function(Map<String, dynamic> json)? successMessage,
     FutureOr<void> Function(Map<String, dynamic> json)? onSuccess,
+    VoidCallback? onDone,
     VoidCallback? onTap,
     ActionState Function(ActionState base)? extras,
     bool Function()? isClosed,
@@ -138,17 +145,17 @@ class RequestHelper {
     _emitIfOpen(emit, state(status: RequestStatus.loading), isClosed: isClosed);
 
     try {
-      final response = await request();
-      final apiResponse = response.data;
-      final json = _responseAsMap(apiResponse?.data);
+      final result = await request();
+      final data = responseData?.call(result);
+      final json = _responseAsMap(data);
 
-      if (apiResponse != null) {
+      if (isSuccess(result)) {
         await onSuccess?.call(json);
 
         var successState = state(
           status: RequestStatus.success,
           message: successMessage?.call(json),
-          onDone: null,
+          onDone: onDone,
           onTap: onTap,
         );
 
@@ -157,12 +164,13 @@ class RequestHelper {
         }
 
         _emitIfOpen(emit, successState, isClosed: isClosed);
+
         return;
       }
 
       var failureState = state(
         status: RequestStatus.failure,
-        message: response.failure?.safeMessage ?? ErrorHandler.error(json),
+        message: errorMessage?.call(result) ?? ErrorHandler.error(data),
         onTap: onTap,
       );
 
@@ -186,16 +194,21 @@ class RequestHelper {
     }
   }
 
-  static Map<String, dynamic> _responseAsMap(Object? data) =>
-      data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+  static Map<String, dynamic> _responseAsMap(Object? data) {
+    if (data is Map) {
+      return Map<String, dynamic>.from(data);
+    }
+
+    return <String, dynamic>{};
+  }
 
   static void _emitIfOpen<S>(
     void Function(S state) emit,
-    S state, {
+    S stateValue, {
     required bool Function()? isClosed,
   }) {
     if (isClosed?.call() != true) {
-      emit(state);
+      emit(stateValue);
     }
   }
 }

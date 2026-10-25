@@ -9,6 +9,11 @@ abstract class RequestState {
 
   const RequestState({this.status, this.message, this.onDone, this.onTap});
 
+  /// Handles terminal action feedback.
+  ///
+  /// This method is intentionally called by [ActionStateListenerWidget], not
+  /// by a state constructor or a Cubit. Keeping the side effect in the
+  /// listener guarantees one toast/callback per emitted terminal state.
   void handleActionState({MsgType? successMsgType}) {
     switch (status) {
       case RequestStatus.failure:
@@ -40,7 +45,8 @@ abstract class RequestState {
   }
 }
 
-/// Mixin that marks a state as an "action state" — one that handles its own
-/// feedback via handleActionState() and must never affect the page data UI.
-/// Any state class that calls handleActionState() should mix this in.
+/// Marks a state as an action feedback event.
+///
+/// Action states are handled by [ActionStateListenerWidget] and should be
+/// excluded from page-level `BlocBuilder.buildWhen` conditions.
 mixin ActionStateMixin on RequestState {}
