@@ -1,752 +1,417 @@
-`markdown
-# Code Quality Rules
+# Code Quality & Clean Code Rules
+
+This document defines code-quality rules for the Base project and its
+features. It applies to UI, Cubits, Repositories, DataSources, Services,
+Models, Helpers, Extensions, and shared widgets.
+
+The goal is code that is readable, predictable, testable, and easy to extend
+without adding unnecessary abstractions or noise.
+
+Architecture ownership is defined elsewhere:
+
+- `architecture_overview.md` defines the layer and folder structure.
+- `models_entities_classes_rules.md` defines Model, Entity, and class
+  responsibility and placement.
+- `cubit_states_architecture.md` defines Cubit and State behavior.
+- `repository_and_datasource_rules.md` defines data-access boundaries.
+- `rest_api_sdk_rules.md` defines REST and SDK integration.
+- `cache_and_local_storage_rules.md` defines cache ownership and flow.
+
+Do not duplicate those detailed rules here.
 
 ---
 
-# 1. Overview
+## 1. Quality Priorities
 
-This document defines general code quality and cleanliness rules across the entire project.
+When rules conflict, prefer this order:
 
-These rules apply to:
+1. Correctness and data safety.
+2. Clear architectural boundaries.
+3. Readability and maintainability.
+4. Testability and lifecycle safety.
+5. Minimal code and consistent style.
 
-- UI
-- Cubits
-- Services
-- Models
-- Helpers
-- Extensions
-- Core widgets
-
-The goal is to keep code:
-
-- clean
-- minimal
-- readable
-- predictable
-- scalable
-- AI-friendly
+Clean code is not code with the fewest characters. A meaningful name, local
+variable, comment, or abstraction is allowed when it makes behavior clearer.
 
 ---
 
-# 2. Default Values Rule
+## 2. Formatting and Analyzer Baseline
 
-## Core Idea
+Before delivering a change:
 
-Do NOT pass parameters with the same value as their default value.
+- Run `dart format` on changed Dart files.
+- Run `flutter analyze` on the affected scope.
+- Run the relevant tests.
+- Run `git diff --check`.
+- Do not introduce new analyzer errors or warnings.
 
-This applies everywhere:
+Existing informational lints may be handled separately when they are outside
+the requested scope. Do not hide new problems merely to make the analyzer
+quiet.
 
-- widgets
-- cubit methods
-- service methods
-- helper methods
-- constructors
-- utility functions
+Use the repository's `analysis_options.yaml` as the active lint configuration.
+Do not add broad lint suppressions to avoid fixing a local issue.
 
 ---
 
-## Forbidden
+## 3. Default Values
 
-dart
-CustomListviewWidget(
-  shrinkWrap: false,
-  shimmerShownCondition: false,
-  shimmerCount: 6,
-  length: items.length,
-  itemBuilder: itemBuilder,
+Do not pass an argument when omitting it produces the same behavior and the
+explicit value adds no meaning.
+
+Prefer:
+
+```dart
+ProductsPage(
+  cubit: cubit,
 )
-`
+```
 
-dart
-getProducts(
-  refresh: false,
-)
+instead of repeating defaults such as `isLoading: false` or `refresh: false`.
 
+Passing a default value is allowed when:
 
-dart
-SomeWidget(
-  isEnabled: true,
-  padding: EdgeInsets.zero,
-)
+- the value is required by a public contract;
+- it documents an intentional decision in context;
+- it makes a nullable or mode-dependent behavior unambiguous;
+- it is dynamic or calculated;
+- it improves readability more than omission would.
 
-
----
-
-# 3. Correct Usage
-
-dart
-CustomListviewWidget(
-  length: items.length,
-  itemBuilder: itemBuilder,
-)
-
-
-dart
-getProducts()
-
-
-dart
-SomeWidget()
-
+Do not turn this rule into a mechanical ban on explicit `false`, `null`, zero,
+or empty values. Intent and behavior take priority over reducing characters.
 
 ---
 
-# 4. When Passing Parameters Is Allowed
+## 4. File Ownership and Class Size
 
-Pass a parameter ONLY when:
+Every independent public class should have one clear owner and its own file.
 
-* it is required
-* it changes default behavior
-* the value is dynamic
-* the value improves readability
-* the value is context-specific
-* the default behavior must be overridden intentionally
+Rules:
 
----
+- Keep one independent public class per file.
+- Keep each interface and concrete implementation in separate files.
+- Keep one responsibility per class.
+- Extract a class when it has an independent lifecycle, contract, or reusable
+  responsibility—not merely because a file is long.
+- A tightly coupled private implementation may remain beside its owner when it
+  is not reusable elsewhere.
+- A `StatefulWidget` and its private `State` may remain in the same file.
+- Utility files may contain related top-level functions or extensions when the
+  file has one focused utility responsibility.
+- Apply the rule strictly to new code and touched code; migrate legacy files
+  gradually instead of performing unrelated mass restructuring.
 
-# 5. Exception Rule
-
-Passing a default value is allowed only when it improves clarity in a very specific case.
-
-Example:
-
-dart
-CustomListviewWidget(
-  shrinkWrap: false,
-)
-
-
-This should remain rare.
+Detailed placement of Models, Entities, and contracts belongs to the
+specialized architecture rule files listed above.
 
 ---
 
-# 6. Why This Rule Exists
+## 5. Naming Rules
 
-Avoiding redundant parameters keeps code:
+Names must reveal intent and remain consistent with the project conventions.
 
-* shorter
-* cleaner
-* easier to scan
-* easier to maintain
-* easier for AI generation
-* less noisy
-* less repetitive
+### 5.1 File Names
 
----
+Use `snake_case.dart`.
 
-# 7. Forbidden Noise Patterns
+Use responsibility suffixes:
 
-dart
-padding: EdgeInsets.zero
+```text
+*_page.dart
+*_widget.dart
+*_cubit.dart
+*_states.dart   // only where the active State organization requires it
+*_model.dart
+*_response_model.dart
+*_entity.dart
+*_repository.dart
+*_data_source.dart
+*_service.dart
+*_extensions.dart
+```
 
+The owning architecture rule decides whether a class is a Model, Entity,
+DataSource, or another type. Do not choose a suffix merely from the folder.
 
-dart
-physics: const AlwaysScrollableScrollPhysics()
+### 5.2 Class Names
 
+- Use PascalCase.
+- Use the matching responsibility suffix where it improves discoverability:
+  `ProductsCubit`, `ProductModel`, `ProductsRepository`,
+  `ProductCardWidget`.
+- Avoid vague names such as `Helper2`, `ManagerNew`, `CommonClass`, or
+  `DataObject`.
+- Avoid duplicated suffixes such as `ProductModelData` or
+  `ProductWidgetComponent`.
 
-dart
-isLoading: false
+### 5.3 Methods and Variables
 
+- Use lowerCamelCase.
+- Use action-oriented method names: `loadProducts`, `saveProfile`,
+  `clearCache`.
+- Avoid names that describe implementation noise, such as
+  `getProductsFromApiAndUpdateUi`.
+- Avoid unexplained abbreviations.
+- Boolean names should begin with `is`, `has`, `can`, `should`, or `was` when
+  appropriate.
 
-dart
-refresh: false
+Prefer:
 
-
-when they already match the default behavior.
-
----
-
-# 8. Readability Rule
-
-The code should communicate ONLY what changes from the default behavior.
-
-Default behavior should remain implicit.
-
----
-
-## Good
-
-dart
-BtnWidget(
-  title: 'Save',
-)
-
-
----
-
-## Bad
-
-dart
-BtnWidget(
-  title: 'Save',
-  isEnabled: true,
-  isLoading: false,
-  padding: EdgeInsets.zero,
-)
-
-
----
-
-# 9. Final Philosophy
-
-> Clean code focuses on meaningful differences only.
-
-Do not pollute code with redundant defaults.
-
----
-
-# 10. Naming Convention Rules
-
----
-
-## 10.1 Core Philosophy
-
-Names must be:
-
-* descriptive
-* short
-* predictable
-* intention-revealing
+```dart
+final selectedProduct = ...;
+final isLoading = ...;
+```
 
 Avoid:
 
-* unnecessary words
-* duplicated suffixes
-* vague names
-* overlong names
+```dart
+final prd = ...;
+final selectedProductObjectData = ...;
+```
+
+### 5.4 References to Cubits
+
+Use a single clear reference:
+
+```dart
+final cubit = sl<ProductsCubit>();
+```
+
+or:
+
+```dart
+final _cubit = sl<ProductsCubit>();
+```
+
+Do not create aliases for the same Cubit or object merely to use a longer
+name in another scope.
 
 ---
 
-## 10.2 File Naming Rules
+## 6. Widget Composition Rules
 
-All files must use:
+Pages and widgets should compose the UI; business logic remains in the Cubit,
+Repository, or appropriate service.
 
-txt
-snake_case.dart
-
-
----
-
-## 10.3 UI Pages Rule
-
-Pages must end with:
-
-txt
-_page.dart
-
-
-Examples:
-
-txt
-login_page.dart
-profile_page.dart
-products_page.dart
-
-
----
-
-## 10.4 UI Widgets Rule
-
-Feature widget files must end with:
-
-txt
-_widget.dart
-
-
-Examples:
-
-txt
-login_form_widget.dart
-products_grid_widget.dart
-profile_header_widget.dart
-
-
-Do NOT use:
-
-txt
-_component.dart
-
-
----
-
-## 10.5 Widget Class Naming Rule
-
-Widget classes should:
-
-* use PascalCase
-* describe the UI meaning
-* always end with `Widget`
-
-Correct:
-
-dart
-class LoginFormWidget extends StatelessWidget
-
-
-dart
-class ProductsGridWidget extends StatelessWidget
-
-
-Wrong:
-
-dart
-class LoginForm extends StatelessWidget
-
-
-dart
-class ProductsGridComponent extends StatelessWidget
-
-
----
-
-## 10.6 Widget Extraction Rule
-
-Widgets extracted from a page for readability MUST become dedicated widget files.
-
-Do NOT create widget-returning helper methods inside pages.
-
-Wrong:
-
-dart
-Widget _buildHeader(BuildContext context)
-
-
-Correct:
-
-txt
-header_widget.dart
-
-
-dart
-class HeaderWidget extends StatelessWidget
-
-
----
-
-## 10.7 Cubit Naming Rule
-
-Cubit files must end with:
-
-txt
-_cubit.dart
-
-
-Cubit classes must end with:
-
-txt
-Cubit
-
-
-Correct:
-
-txt
-products_cubit.dart
-
-
-dart
-class ProductsCubit extends Cubit<ProductsStates>
-
-
----
-
-## 10.8 States Naming Rule
-
-States files must end with:
-
-txt
-_states.dart
-
-
-State classes should end with:
-
-txt
-State
-
-
-Example:
-
-dart
-class GetProductsState extends ProductsStates
-
-
----
-
-## 10.9 Model Naming Rule
-
-Models must end with:
-
-txt
-_model.dart
-
-
-Classes:
-
-txt
-Model
-
-
-Example:
-
-txt
-user_model.dart
-
-
-dart
-class UserModel
-
-
----
-
-## 10.10 Service Naming Rule
-
-Services must end with:
-
-txt
-_service.dart
-
-
-Classes:
-
-txt
-Service
-
-
-Example:
-
-txt
-firebase_service.dart
-
-
-dart
-class FirebaseService
-
-
----
-
-## 10.11 Extension Naming Rule
-
-Extension files must end with:
-
-txt
-_extensions.dart
-
-
-Examples:
-
-txt
-build_context_extensions.dart
-string_extensions.dart
-
-
----
-
-## Extension Design Rule
-
-Use an extension only for a small, pure, reusable transformation that has a
-natural receiver. It must make the calling code more meaningful, not merely
-shorter.
-
-Appropriate examples include value checks such as `url.isNetworkImage` and
-presentation helpers such as `widget.orFallback(...)`.
-
-Extensions MUST NOT contain:
-
-* business or domain decisions
-* API, cache, database, or dependency-resolution work
-* asynchronous work, navigation, state mutation, or Cubit emissions
-* complex orchestration or helpers that require many unrelated parameters
-
-Place business logic in a Cubit, model, or service. Use a utility, mapper, or
-dedicated class when the work has no natural receiver or is too complex for a
-small extension. Document the supported input and edge-case behavior for an
-extension whose result depends on parsing or classification.
-
----
-
-## 10.12 Method Naming Rule
-
-Methods should:
-
-* clearly describe the action
-* stay short
-* avoid unnecessary wording
-
-Correct:
-
-dart
-getProducts()
-filterUsers()
-completeSignUp()
-createOrder()
-
-
-Wrong:
-
-dart
-getProductsFromApiAndUpdateUi()
-handleProductsFilteringLogic()
-
-
----
-
-## 10.13 Variable Naming Rule
-
-Variables should:
-
-* clearly describe their meaning
-* avoid abbreviations
-* avoid unnecessary long names
-
-Correct:
-
-dart
-products
-selectedProduct
-isLoading
-searchController
-
-
-Wrong:
-
-dart
-prdcts
-selectedProductObjectData
-isLoadingProductsFromBackend
-
-
----
-
-## 10.14 Boolean Naming Rule
-
-Boolean variables should start with:
-
-* is
-* has
-* can
-* should
-
-Examples:
-
-dart
-isLoading
-hasPermission
-canSubmit
-shouldRefresh
-
-
----
-
-## 10.15 Final Naming Rule
-
-Names should explain intent immediately.
-
-If a name feels repetitive or obvious from context, shorten it.
-
----
-
-## 10.16 Local Variables Rule
-
-Do NOT create local variables unless they provide a real benefit.
-
-Variables should only exist when they:
-
-* are reused multiple times
-* simplify long expressions
-* improve readability significantly
-* avoid repeated expensive operations
-* represent meaningful concepts
-
-A single-use variable is allowed when it names a meaningful presentation-only
-concept or makes a complex expression clearer. It must not hide business logic
-or state interpretation; those belong to the Cubit, model, or service.
-
-If a value is used once:
-
-Prefer a direct expression unless the exception above applies.
-
-Prefer direct expressions.
-
-This rule applies to:
-
-* UI
-* Cubits
-* Services
-* Helpers
-* Models
-* Extensions
-
----
-
-## 10.17 Unnecessary Spacing Rule
-
-Avoid unnecessary empty lines.
-
-Keep logically related code grouped together.
-
-Empty lines are allowed only when separating:
-
-* different logic sections
-* unrelated operations
-* lifecycle stages
-* large conditional blocks
-
-This applies to every layer.
-
----
-
-## Dead Code and Cleanup Rule
-
-Do not leave fully commented-out implementations, unused widgets, obsolete
-wrappers, or unreachable files in the codebase. Git history is the source for
-recovering intentionally removed code; comments must explain the current code,
-not preserve inactive implementations.
-
-Before deleting code, verify that it is not referenced through imports, exports,
-routes, dependency-injection registrations, generated bindings, configuration,
-or relevant tests. A missing direct import alone is not sufficient evidence.
-
-Use `@Deprecated` with a clear migration path only for a public or externally
-consumed API that cannot be removed safely in the current change. Do not use
-deprecation to retain private dead code.
-
-After cleanup, run the formatter, analyzer, and the tests relevant to the
-affected scope. If a decision must be deferred, record it in the team's task
-tracking system rather than keeping the inactive code commented out.
-
----
-
-## Comments and Documentation Rule
-
-Write comments only when code alone cannot communicate an important reason,
-constraint, invariant, workaround, or ordering requirement. Do not restate a
-clear name, type, or method signature.
-
-Use `///` for documentation of a public API or a member that needs durable
-usage guidance. Use `//` for a local implementation reason. Keep comments
-focused; a longer explanation is valid when the decision is genuinely complex.
-
-Do not use decorative section banners, ASCII dividers, or all-caps labels as a
-substitute for structure. If a class needs many visual divisions to be
-navigable, split responsibilities instead.
-
-`TODO` comments must describe the remaining work or reference its tracking
-item. Keep lint suppression directives at the narrowest possible scope and
-include a reason when it is not self-evident. Update or remove comments when
-the code they describe changes.
-
----
-
-## 10.18 Private vs Public Naming Rule
-
-Avoid creating duplicated references to the same object.
-
-Wrong:
-
-dart
-final ProductsCubit productsCubit = sl<ProductsCubit>();
-final ProductsCubit _productsCubit = productsCubit;
-
-
-Wrong:
-
-dart
-ProductsResponseModel? products;
-ProductsResponseModel? _products;
-
-
-Correct:
-
-dart
-final ProductsCubit _cubit = sl<ProductsCubit>();
-
-
-or
-
-dart
-final ProductsCubit cubit = sl<ProductsCubit>();
-
-
-Use a single source of truth.
-
----
-
-## 10.19 Cubit Variable Naming Rule
-
-Cubit references should follow a simple naming style.
-
-Preferred:
-
-dart
-final ProductsCubit _cubit = sl<ProductsCubit>();
-
-
-or
-
-dart
-final ProductsCubit cubit = sl<ProductsCubit>();
-
+- Prefer `StatelessWidget` when no local mutable UI state is required.
+- Use `StatefulWidget` only for genuine local state or lifecycle ownership.
+- Do not create a function that returns a complete reusable widget section.
 
 Avoid:
 
-dart
-productsCubit
-productsCubitController
-productsCubitInstance
-productsCubitManager
+```dart
+Widget buildHeader(BuildContext context) {
+  return ...;
+}
+```
 
+Prefer a dedicated file and class:
 
-Keep names short and predictable.
+```dart
+class HeaderWidget extends StatelessWidget {
+  const HeaderWidget({super.key});
+
+  @override
+  Widget build(BuildContext context) => ...;
+}
+```
+
+Small callbacks remain valid and are not considered Widget functions:
+
+```dart
+itemBuilder: (index) => ProductRowWidget(product: products[index]),
+```
+
+Do not put API calls, cache access, navigation decisions, or business rules in
+widget builders. Use `BlocBuilder` for rendering and listeners for UI effects.
 
 ---
 
-## 10.20 One Responsibility Per Variable
+## 7. Local Variables and Aliases
 
-Each variable should represent one responsibility only.
+Do not create local variables only to rename a value used once. A local
+variable is encouraged when it:
 
-Do not create aliases for readability.
+- is reused;
+- avoids repeating an expensive or side-effectful operation;
+- names a meaningful concept;
+- simplifies a complex expression;
+- makes branching or layout easier to read.
+
+Do not duplicate the same mutable source of truth under multiple names.
 
 Avoid:
 
-dart
+```dart
 final products = cubit.products;
+```
 
+when it is used once and adds no meaning.
 
-if it is only used once.
+Allow:
 
-Avoid storing the same object under multiple names.
+```dart
+final visibleProducts = cubit.products
+    .where((product) => product.isVisible)
+    .toList();
+```
 
-Always keep one source of truth.
+when the name describes a meaningful derived concept or the value is reused.
 
----
-
-## 10.21 Constructor Consistency Rule
-
-Prefer `const` constructors whenever possible.
-
-Keep constructor parameters ordered consistently:
-
-1. required parameters
-2. optional parameters
-3. callbacks
-
-Avoid unnecessary constructor parameters.
-
-This improves readability and keeps AI-generated code consistent.
+Do not hide business decisions inside a local variable merely to make a build
+method look shorter. Move meaningful business logic to its owner.
 
 ---
 
-# 11. Design Goal
+## 8. Constructors and Immutability
 
-Following these rules ensures:
+- Prefer `const` constructors whenever all fields allow it.
+- Keep fields `final` unless mutation is an explicit part of the class
+  contract.
+- Order constructor parameters consistently:
+  1. required data;
+  2. optional configuration;
+  3. callbacks.
+- Avoid constructors with unrelated configuration groups.
+- Do not add parameters that simply expose internal implementation details.
+- Use named parameters for public constructors with multiple optional or
+  semantically different values.
 
-* clean code
-* predictable naming
-* minimal boilerplate
-* readable structure
-* consistent style
-* easier maintenance
-* scalable architecture
-* AI-friendly code generation
+Models, Entities, and immutable state payloads should not expose mutable
+collections without a clear ownership contract.
 
+---
 
+## 9. Imports and Dependency Direction
 
+- Remove unused imports.
+- Prefer the project's established barrel exports when they do not create
+  cycles or hide important ownership.
+- Do not import a feature into Core.
+- Do not make UI depend directly on API clients, Supabase clients, cache
+  storage, or feature DataSources.
+- Do not make Cubits depend on provider implementations.
+- Do not add a package when an existing project or SDK capability is suitable.
+- Avoid circular imports and unnecessary `part` relationships.
+- Keep provider-specific dependencies at the DataSource or infrastructure
+  boundary.
+
+Use `dynamic` only when the external contract is genuinely dynamic. Convert
+external data to typed values at the parsing or DataSource boundary.
+
+---
+
+## 10. Extensions, Helpers, and Services
+
+Use an extension only when the operation is:
+
+- small;
+- pure;
+- reusable;
+- naturally attached to the receiver.
+
+Extensions must not perform API calls, cache access, dependency resolution,
+navigation, state mutation, asynchronous orchestration, or Cubit emissions.
+
+Use a helper or service when the operation has no natural receiver or requires
+multiple unrelated inputs. Keep the class focused and do not create wrappers
+that only forward one method without adding a contract or policy.
+
+---
+
+## 11. Errors, Logging, and Async Safety
+
+- Use the centralized error handler and logging service.
+- Do not use raw `print` for application diagnostics.
+- Do not expose stack traces, tokens, or sensitive payloads to users.
+- Do not swallow an exception without a deliberate fallback or log policy.
+- Check lifecycle ownership before completing asynchronous UI work.
+- Do not emit to a closed Cubit.
+- Keep retry, cache fallback, and request policy in their designated layer.
+- Do not show Toasts or navigate from a Model, State constructor, or widget
+  `build` method.
+
+Follow the specialized Cubit, API, Repository, and Cache rules for the exact
+ownership of each operation.
+
+---
+
+## 12. Comments and Documentation
+
+Write a comment only when code alone cannot communicate an important reason,
+constraint, invariant, workaround, lifecycle rule, or public usage contract.
+
+- Use `///` for durable public API documentation.
+- Use `//` for a local implementation reason.
+- Do not restate an obvious name or method signature.
+- Do not use decorative banners or ASCII separators instead of structure.
+- A `TODO` must describe the remaining work or reference a tracking item.
+- Keep lint suppressions narrow and explain non-obvious suppressions.
+- Update comments when the implementation changes.
+
+---
+
+## 13. Dead Code and Cleanup
+
+Do not leave:
+
+- unused imports;
+- unreachable files;
+- obsolete wrappers;
+- fully commented-out implementations;
+- duplicate classes or aliases;
+- unused parameters and fields.
+
+Before deleting code, check imports, exports, routes, dependency injection,
+generated bindings, configuration, and tests. Use `@Deprecated` only for a
+public API that needs a documented migration period; do not use it to retain
+private dead code.
+
+Do not perform unrelated cleanup during a feature change. Keep cleanup scoped,
+verified, and easy to review.
+
+---
+
+## 14. Avoid Overengineering
+
+- Do not add a Repository, DataSource, Mapper, UseCase, Manager, or wrapper
+  without a real responsibility or replacement boundary.
+- Do not create pagination, caching, or state machinery for a feature that
+  does not need it.
+- Do not split a class solely to satisfy an arbitrary line count.
+- Do not combine unrelated responsibilities merely to reduce file count.
+- Prefer existing Base helpers and SDK contracts after verifying their
+  signatures.
+- Preserve current behavior unless the requested change explicitly changes
+  it.
+
+---
+
+## 15. Verification Checklist
+
+Before delivering code:
+
+- [ ] The class and file have one clear responsibility.
+- [ ] Naming follows the relevant suffix and layer rules.
+- [ ] New independent public classes are in separate files.
+- [ ] No unnecessary Widget-returning helper methods were added.
+- [ ] Default arguments are omitted unless intentional.
+- [ ] Imports and dependencies are clean.
+- [ ] No provider boundary was bypassed.
+- [ ] No UI side effect was added to a builder, Model, or State constructor.
+- [ ] Async completions respect lifecycle and Cubit closure.
+- [ ] Comments explain decisions rather than restating code.
+- [ ] Dead code and commented-out implementations were not introduced.
+- [ ] Changed files are formatted.
+- [ ] Analyzer and relevant tests pass.
+- [ ] `git diff --check` passes.
+
+---
+
+## 16. Final Philosophy
+
+Good code makes responsibility obvious. Keep classes focused, files
+predictable, dependencies directional, and abstractions justified. Use the
+specialized architecture rules for placement and behavior, and keep this file
+focused on the quality of the code itself.
