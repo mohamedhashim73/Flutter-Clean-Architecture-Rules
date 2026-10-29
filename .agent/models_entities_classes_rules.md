@@ -1,1218 +1,565 @@
-# Models, Entities & Classes Rules
+# Models, Entities & Classes Architecture Rules
 
-## Overview
+This document defines how data models, response models, UI entities, plain
+classes, and shared contracts are classified, named, implemented, and placed
+in the project.
 
-Not every class in the project is a Model.
+It follows the current Base project conventions:
 
-There are **6 types of classes** in the architecture:
+- API and Supabase integrations use `backend_sdk` where applicable.
+- Local cache uses the Core cache infrastructure through DataSources.
+- JSON value extraction uses the project's local parsing utilities.
+- Shared contracts are reused instead of being re-created in features.
+- Each independent public class has its own file.
 
-- Data Models
-- Response Models
-- UI Entities
-- Plain Classes
-- Base Contracts (Interfaces / Abstract Classes)
-- Base State Classes
-
-Each type has a specific responsibility and must follow its own rules.
+State-management rules belong in `cubit_states_architecture.md`. API rules
+belong in `rest_api_sdk_rules.md`. Repository and DataSource boundaries belong
+in `repository_and_datasource_rules.md`.
 
 ---
 
-# 1. Data Models
+## 1. Class Responsibility Categories
 
-## Purpose
+Before creating a class, classify its responsibility:
 
-Data Models represent backend data.
+| Responsibility | Class type |
+|---|---|
+| Backend, API, Supabase, or cache data | Data Model |
+| API response envelope or pagination wrapper | Response Model |
+| UI-only structured presentation data | Entity / ViewData |
+| Service, helper, manager, configuration, or algorithm | Plain Class |
+| Reusable behavior contract | Interface / Abstract Contract |
+| Request or feature state | State class; follow Cubit rules |
 
-They are used for:
+Do not force every class to behave like a Model. A class should have one clear
+architectural responsibility.
 
-- API responses
-- Firebase documents
-- Local cache
-- Persistent data
+---
+
+## 2. File and Naming Rules
+
+Every independent public class must be declared in its own file.
 
 Examples:
 
-dart
-UserModel
-OrderModel
-ProductModel
-AddressModel
+```text
+product_model.dart          → ProductModel
+products_response_model.dart → ProductsResponseModel
+product_entity.dart         → ProductEntity
+products_repository.dart    → ProductsRepository
+```
 
+Rules:
 
----
-
-## Naming
-
-File:
-
-txt
-*_model.dart
-
-
-Class:
-
-txt
-SomethingModel
-
-
----
-
-## Required Features
-
-Every Data Model should contain:
-
-- const constructor
-- factory fromJson()
-- toJson()
-- copyWith()
-- Equatable
+- Use `snake_case.dart` file names.
+- Use a matching suffix for the responsibility:
+  - `*_model.dart`
+  - `*_response_model.dart`
+  - `*_entity.dart`
+  - `*_repository.dart`
+  - `*_data_source.dart`
+  - `*_cubit.dart`
+- Keep each independent interface and implementation in a separate file.
+- Do not put unrelated Models, Entities, or configuration classes together.
+- A utility file may contain related top-level functions and extensions when
+  that is the utility's single responsibility; it is not a collection of
+  independent public classes.
+- Private implementation details may remain beside their owner only when they
+  are not reusable outside that file.
 
 ---
 
-## Serialization Rule
+## 3. Model Ownership and Folder Placement
 
-Every Data Model must be serializable.
+### 3.1 Shared Models
 
-Required methods:
+Shared models belong under:
 
-dart
-factory Model.fromJson(...)
+```text
+lib/model/base/
+lib/model/domain/
+```
 
+Use `model/base/` for provider-neutral reusable contracts and structures, such
+as shared request or response concepts that are not already supplied by the
+SDK.
 
-dart
-Map<String, dynamic> toJson()
+Use `model/domain/` for a genuinely shared business model used by multiple
+features.
 
+Do not place a model in the shared directory merely because it is convenient.
 
----
+### 3.2 Feature Models
 
-## Parsing Rules
+Feature-specific models belong under:
 
-Always use the parsing helpers provided by Playx.
+```text
+lib/view/{feature}/data/models/
+```
 
-Preferred helpers:
+Examples include a product model used only by the products feature or a
+feature-specific response envelope.
 
-dart
-asStringOr(...)
-asStringOrNull(...)
-asIntOr(...)
-asIntOrNull(...)
-asDoubleOr(...)
-asDoubleOrNull(...)
-asBoolOr(...)
-asBoolOrNull(...)
-asMapOr(...)
-asMapOrNull(...)
-asListOr(...)
-asLocalDateTimeOrNull(...)
+Move a model to `model/domain/` only when multiple features truly share its
+meaning and contract. Avoid direct dependencies between unrelated features.
 
+### 3.3 Core Models
 
-Avoid manual parsing whenever a Playx helper exists.
+Core may contain provider-neutral infrastructure models only when they are
+used across the application or by shared services. Do not put feature data in
+`core/` just because it is reused by one widget.
 
----
-
-## Forbidden Parsing
-
-Do NOT write:
-
-dart
-json['id']
-
-
-dart
-json['items']
-
-
-dart
-json['address']
-
-
-dart
-DateTime.parse(...)
-
-
-dart
-int.parse(...)
-
-
-Prefer:
-
-dart
-asIntOr(...)
-
-
-dart
-asMapOr(...)
-
-
-dart
-asListOr(...)
-
-
-dart
-asLocalDateTimeOrNull(...)
-
+The same ownership rule applies to models used by API, Supabase, and Cache:
+the model belongs to the feature or shared domain, while each DataSource owns
+source-specific mapping.
 
 ---
 
-## Nested Model Rule
+## 4. Data Models
 
-Nested models must use Playx parsing helpers.
+Data Models represent data that can come from or be persisted to an external
+source, including:
 
-Correct:
+- REST API responses;
+- Supabase results;
+- local cache payloads;
+- shared persisted application data;
+- backend-neutral domain data that has a stable serialized representation.
 
-dart
-address: AddressModel.fromJson(
-  asMapOr(json, 'address'),
-),
+Class and file names use the `Model` suffix:
 
+```text
+UserModel       → user_model.dart
+ProductModel    → product_model.dart
+AddressModel    → address_model.dart
+```
 
-Nullable nested models:
+### 4.1 Data Model Contract
 
-dart
-stock: asMapOrNull(json, 'stock') != null
-    ? ProductStockModel.fromJson(
-        asMapOr(json, 'stock'),
-      )
-    : null,
+A serialized Data Model normally provides:
 
+- immutable `final` fields;
+- a `const` constructor when possible;
+- `fromJson` for deserialization;
+- `toJson` for serialization;
+- `copyWith` when the model is updated, merged, or partially edited;
+- value equality when the model is compared as a value or stored in states.
 
-Never access nested json directly.
+Do not add methods that the model does not need. In particular:
+
+- `copyWith` is not mandatory for an immutable model that is never copied;
+- `Equatable` is not mandatory when identity or another equality strategy is
+  intentionally used;
+- UI methods and widget properties do not belong in a Data Model.
+
+For new serialized models, prefer this project convention:
+
+```dart
+factory ProductModel.fromJson(Map<String, dynamic> json) { ... }
+
+Map<String, dynamic> toJson() { ... }
+```
+
+Existing models may be migrated gradually if they currently expose `toJson` as
+a getter. Do not break consumers merely to rename the accessor without a
+planned migration.
+
+### 4.2 Equality
+
+Use the project's existing `Equatable` dependency and import conventions when
+value equality is needed. Do not add a second equality package or duplicate
+custom equality boilerplate without a reason.
+
+Choose equality based on the model's identity:
+
+- an immutable value object may compare all meaningful fields;
+- an entity-like backend model may compare a stable `id` when that is the
+  intended identity;
+- response wrappers should compare the fields that affect their consumers.
+
+Equality must not omit fields that the UI or business logic relies on when
+determining whether a meaningful change occurred.
 
 ---
 
-## List Parsing Rule
+## 5. Project Parsing Utilities
 
-Collections must always use:
+All model parsing must use the project's local helpers from:
 
-dart
-asListOr(...)
+```text
+lib/core/utils/parsing_utils.dart
+```
 
+They are re-exported through:
 
-Correct:
+```dart
+import 'package:base/core/utils/utils.dart';
+```
 
-dart
-items: asListOr(json, 'items')
-    .map((e) => ItemModel.fromJson(e))
-    .toList(),
+Use the available helpers according to the field's nullability and expected
+fallback:
 
+```dart
+asStringOr
+asStringOrNull
+asInt
+asIntOr
+asIntOrNull
+asDoubleOr
+asDoubleOrNull
+asBoolOr
+asBoolOrNull
+asMapOr
+asMapOrNull
+asListOr
+asObjectListOr
+asLocalDateTimeOrNull
+```
+
+Rules:
+
+- Do not add a second parsing library when the local helpers cover the case.
+- Do not duplicate the helper implementations inside Models.
+- Keep tolerant wire-format handling in `parsing_utils.dart`, not scattered
+  through feature Models.
+- If a genuinely new wire shape is common to several models, extend the
+  central parser with tests instead of adding one-off parsing in a Model.
+- If a source needs provider-specific mapping, keep that mapping at the
+  DataSource/model boundary and return the feature Model to the Repository.
+
+### 5.1 Primitive Fields
+
+Use the matching helper instead of direct casts or unchecked access:
+
+```dart
+id: asIntOr(json, 'id'),
+name: asStringOr(json, 'name'),
+price: asDoubleOrNull(json, 'price'),
+isActive: asBoolOr(json, 'is_active'),
+```
 
 Avoid:
 
-dart
-(json['items'] as List)
+```dart
+id: json['id'] as int,
+price: double.parse(json['price']),
+```
 
+### 5.2 Nullable Fields
 
----
+Use nullable helpers when the field can be absent or null:
 
-## Enum Rule
+```dart
+email: asStringOrNull(json, 'email'),
+couponId: asIntOrNull(json, 'coupon_id'),
+createdAt: asLocalDateTimeOrNull(json, 'created_at'),
+```
 
-Enums should always be parsed through extension methods.
+Do not convert a missing optional field into a misleading default unless the
+model contract explicitly requires that default.
 
-Correct:
+### 5.3 Nested Models
 
-dart
-status: asStringOr(json, 'status').toOrderStatus,
+Use the map helpers before constructing a nested model:
 
+```dart
+address: asMapOrNull(json, 'address') == null
+    ? null
+    : AddressModel.fromJson(asMapOr(json, 'address')),
+```
 
-Avoid manual enum mapping.
+Do not cast nested values directly or let malformed nested data throw from a
+JSON cast without a deliberate contract.
 
----
+### 5.4 Collections
 
-## Date Rule
+Use list helpers and a model mapper:
 
-Always use:
+```dart
+items: asObjectListOr(json, 'items', ItemModel.fromJson),
+```
 
-dart
-asLocalDateTimeOrNull(...)
+If the exact helper signature does not fit a source shape, normalize the
+source at the DataSource boundary or add a tested central helper. Do not
+spread manual `(json['items'] as List)` casts across Models.
 
+### 5.5 Enums and Dates
 
-Never use:
+Parse enum values through the project's enum extensions or a centralized enum
+parser. Keep unknown-value fallbacks explicit.
 
-dart
-DateTime.parse(...)
-
-
-unless absolutely required.
-
----
-
-## Nullability Rules
-
-Prefer Playx nullable parsing helpers whenever the backend field is optional.
-
-Correct:
-
-dart
-couponId: asIntOrNull(json, 'coupon_id')
-
-
-dart
-createdAt: asLocalDateTimeOrNull(json, 'created_at')
-
-
-dart
-stock: asMapOrNull(json, 'stock') != null
-    ? ProductStockModel.fromJson(
-        asMapOr(json, 'stock'),
-      )
-    : null,
-
-
-Avoid:
-
-dart
-json['coupon_id'] == null
-
-
-dart
-json['created_at'] != null
-    ? DateTime.parse(...)
-    : null
-
-
-Always prefer the provided Playx parsing helpers.
+Use `asLocalDateTimeOrNull` for ordinary API/cache date fields. A custom date
+parser is allowed only when the source format is not supported by the central
+helper and the behavior is covered by tests.
 
 ---
 
-## Collection Parsing Rules
+## 6. API, Supabase, and Cache Mapping
 
-Collections must always be parsed using Playx helpers.
+The same feature Model may be produced by multiple DataSources:
 
-Correct:
+```text
+API DataSource       → ProductModel
+Supabase DataSource  → ProductModel
+Cache DataSource     → ProductModel
+```
 
-dart
-items: asListOr(json, 'items')
-    .map((e) => ItemModel.fromJson(e))
-    .toList(),
+Rules:
 
+- Keep provider-specific response envelopes and field-name differences in the
+  appropriate DataSource or its mapping boundary.
+- Do not make a Model know whether it came from REST, Supabase, or Cache.
+- Do not force local cache operations to return an API response wrapper.
+- Do not duplicate one Model for each provider unless the data contracts are
+  genuinely different.
+- The Repository exposes a consistent feature-level contract to the Cubit.
+- The Cubit must not parse raw JSON or know provider-specific field names.
 
-Never cast manually:
-
-dart
-(json['items'] as List)
-
-
-unless there is no helper available.
-
----
-
-## Nested Object Rules
-
-Nested objects must never access json directly.
-
-Correct:
-
-dart
-address: AddressModel.fromJson(
-    asMapOr(json, 'address'),
-),
-
-
-Nullable object:
-
-dart
-stock: asMapOrNull(json, 'stock') != null
-    ? ProductStockModel.fromJson(
-        asMapOr(json, 'stock'),
-      )
-    : null,
-
-
-The same rule applies to every nested model.
+For cache serialization, the Model's `toJson`/`fromJson` contract may be used
+by the CacheDataSource. Cache keys and cache strategy remain DataSource and
+Repository concerns, as defined by the cache rules.
 
 ---
 
-## Playx Rule
+## 7. Response Models
 
-This project relies on Playx utilities.
+Response Models represent a transport response envelope, not a business
+entity. They may contain parsed data, pagination, and response metadata, but
+must not contain feature business decisions.
 
-Models should prefer:
+Use the `ResponseModel` suffix:
 
-- Playx parsing helpers
-- Playx Equatable
+```text
+ProductsResponseModel → products_response_model.dart
+```
 
-Avoid importing standalone packages when Playx already exposes them.
+### 7.1 Shared SDK Contracts
 
----
+When the installed `backend_sdk` provides a suitable contract, reuse it:
 
-## copyWith Rule
+- `LoadableResponse<T>` for a loadable value;
+- `PaginatedResponse<T, Self>` for paginated data;
+- `ListData<T>` and `SingleData<T>` for generic wrappers;
+- `PaginationModel` and `PaginationParams` for the SDK pagination contract.
 
-Every mutable Data Model should expose:
+Do not recreate these contracts in the application merely to rename them.
+Create a local provider-neutral contract only when the SDK contract does not
+fit the required behavior and the new abstraction has a real use beyond one
+feature.
 
-dart
-copyWith(...)
+### 7.2 Response Responsibilities
 
+A Response Model may:
 
-unless the model intentionally cannot be copied.
+- unwrap an API response envelope;
+- expose typed `data`;
+- expose pagination metadata;
+- implement the required SDK response contract;
+- implement `copyWithPagination` when required by the shared pagination
+  extension.
 
----
+A Response Model must not:
 
-## Equatable Rule
+- perform repository or business logic;
+- show UI feedback;
+- know about Cubit states;
+- decide cache-first or remote-first behavior;
+- duplicate transport parsing already provided by `backend_sdk`.
 
-Models should extend:
+### 7.3 Paginated Responses
 
-dart
-Equatable
+For a paginated feature, keep the response compatible with the shared SDK
+pagination engine:
 
+```dart
+class ProductsResponseModel
+    implements
+        PaginatedResponse<List<ProductModel>, ProductsResponseModel> {
+  @override
+  final List<ProductModel> data;
 
-using Playx.
+  @override
+  final PaginationModel? pagination;
 
-Do NOT import the Equatable package separately.
+  const ProductsResponseModel({required this.data, this.pagination});
+}
+```
 
----
-
-## Equality Rule
-
-Prefer lightweight equality.
-
-Usually:
-
-dart
-@override
-List<Object?> get props => [id];
-
-
-unless another identity is required.
-
----
-
-# 2. UI Entities
-
-## Purpose
-
-Entities represent UI-only data.
-
-They do NOT represent backend data.
-
-Examples:
-
-dart
-HomeCardEntity
-SettingsItemEntity
-ProductImageItemEntity
-
+Implement the exact `copyWithPagination` signature required by the installed
+SDK. Do not invent a second pagination merge contract in a feature.
 
 ---
 
-## Naming
+## 8. UI Entities and ViewData
 
-File:
+Entities represent UI-only structured data. They are not alternate names for
+backend Models.
 
-txt
-*_entity.dart
-
-
-Class:
-
-txt
-SomethingEntity
-
-
----
-
-## Rules
-
-Entities:
-
-- have no serialization
-- have no fromJson
-- have no toJson
-- have no API knowledge
-- have no Firebase knowledge
-- have no cache knowledge
-
-They only organize data for presentation.
-
----
-
-## Allowed
+Use `*_entity.dart` or a clearly named `*_view_data.dart` file when appropriate.
 
 Entities may:
 
-- combine multiple models
-- expose computed values
-- simplify widget construction
-- represent UI cards
-- represent list items
-- represent display objects
+- combine multiple Models for one screen;
+- expose display-ready computed values;
+- represent a card, row, section, or filter option;
+- simplify widget construction.
+
+Entities must not:
+
+- implement `fromJson` or `toJson`;
+- call API, Supabase, CacheManager, or CacheHelper;
+- know backend response envelopes;
+- contain Flutter widgets as reusable data contracts;
+- own feature business decisions.
+
+Data Models must remain independent of Flutter presentation types such as
+`Color`, `TextStyle`, `Widget`, and `BuildContext`. Put those values in an
+Entity, ViewData object, mapper, or widget configuration where appropriate.
+
+Do not create an Entity/Mapper layer automatically for a simple feature. Add
+one when it removes real presentation complexity or combines multiple source
+models meaningfully.
 
 ---
 
-## Presentation Data Placement Rule
+## 9. Plain Classes
 
-Place a data-holding class according to what it represents, not according to
-the file that happens to render it:
-
-* backend, API, cache, or persistence data → `...Model` in the data/model layer
-* UI-only structured data → `...Entity` or `...ViewData` in the feature's
-  presentation/entities layer
-* configuration or parameters → a clearly named configuration or params class
-  in the narrowest appropriate feature or core layer
-
-Do not place a reusable or public data class inside a widget file, and do not
-name a data-holding class `...Widget`. A small private class may remain beside
-a widget only when it is a true implementation detail, is not reused outside
-that file, and does not represent a domain or presentation contract.
-
-Data Models must remain platform-independent. They MUST NOT import Flutter UI
-types such as `Color`, `TextStyle`, or `Widget`. Put framework-specific display
-values in a presentation entity or mapper instead.
-
----
-
-# 3. Plain Classes
-
-## Definition
-
-Plain Classes are neither Models nor Entities.
-
-They are used for:
-
-- services
-- helpers
-- managers
-- configuration
-- business utilities
-- internal logic
+Plain Classes are services, helpers, managers, configurations, controllers,
+parameters, or algorithms that are not data representations.
 
 Examples:
 
-dart
-LocationService
+```text
+PaginationParams
 ValidationHelper
+LocationService
 ThemeConfig
-PaginationController
 AuthManager
-
-
----
-
-## Naming
-
-No suffix is required.
-
-Choose descriptive names.
-
----
-
-## Rules
+```
 
 Plain Classes:
 
-- do NOT require serialization
-- do NOT require Equatable
-- do NOT require copyWith
-- may contain logic
-- may contain methods
-- may hold internal state
+- do not require `fromJson` or `toJson`;
+- do not require `Equatable` or `copyWith` unless their own contract needs it;
+- may contain methods and internal state;
+- must still have one focused responsibility;
+- belong in the narrowest appropriate `core`, feature, or data folder.
+
+Request parameter classes should be treated as request helpers unless they
+represent data returned by or persisted to a backend.
 
 ---
 
-# 4. Decision Rules
+## 10. Contracts and Interfaces
 
-Before creating any class, determine its responsibility.
+Interfaces and abstract classes define behavior, not data parsing.
 
-## Backend Data
+Rules:
 
-Use:
-
-txt
-Model
-
-
----
-
-## UI Representation
-
-Use:
-
-txt
-Entity
-
-or a clearly named `ViewData` class in the feature presentation layer.
-
+- Keep each independent contract in its own file.
+- Do not put `fromJson`, `toJson`, or feature business logic in a base
+  contract.
+- Keep contracts provider-neutral when API, Supabase, and Cache can share the
+  same operation.
+- Keep remote and local contracts separate when their responsibilities differ.
+- Reuse `backend_sdk` contracts when they already express the required
+  behavior.
+- Do not create an abstraction only to add a layer with no independent value.
 
 ---
 
-## Logic / Service / Helper
+## 11. State Classes Are Not Models
 
-Use:
+Feature states and `RequestState` are state-management contracts, not Data
+Models, even when they live under a model directory for project organization.
 
-txt
-Plain Class
+Follow `cubit_states_architecture.md` for:
 
+- `RequestState` and `ActionStateMixin`;
+- `RequestStatus`;
+- action and data state separation;
+- state equality and event delivery;
+- lifecycle and side-effect rules.
 
----
+In particular:
 
-# 5. Forbidden Mixing Rules
+- a State constructor must not show a toast, navigate, or perform another side
+  effect;
+- action feedback is handled by the scoped action listener;
+- states must not depend on feature Models unless they carry a meaningful
+  feature payload.
 
-Never mix responsibilities.
-
-Forbidden:
-
-- Model with UI-only logic
-- Entity with API parsing
-- Entity with Firebase parsing
-- Plain Class with serialization
-- Service behaving as Model
-- Helper exposing fromJson/toJson
-
-Each class should have a single responsibility.
+Do not duplicate the State architecture inside this Models document.
 
 ---
 
-# 6. Folder Placement
+## 12. Forbidden Mixing
 
-Choose the folder based on responsibility.
+Do not mix these responsibilities:
 
-Examples:
-
-txt
-models/
-
-
-for backend data.
-
-txt
-entities/
-
-
-for UI entities.
-
-txt
-services/
-
-
-for services.
-
-txt
-helpers/
-
-
-for helpers.
-
-txt
-configs/
-
-
-for configuration classes.
-
-Avoid mixing different class types in the same folder unless they belong to the same feature.
+- Model with widget or presentation logic;
+- Entity with API, Supabase, or cache parsing;
+- Model with Repository or DataSource calls;
+- Plain Class with accidental backend serialization;
+- Response Model with cache strategy or business decisions;
+- Base contract with concrete feature models;
+- Cubit State with toast/navigation side effects in its constructor;
+- provider-specific response wrappers in local cache contracts.
 
 ---
 
-# 7. Final Philosophy
+## 13. Decision Tree
 
-Before writing any class, always answer these questions:
+Before creating a class, answer:
 
-1. Is this backend data?
-2. Is this only for UI?
-3. Is this a helper or service?
-4. Does it require serialization?
-5. Does it require Equatable?
-6. Does it require copyWith?
+1. Does it represent data received from or saved to a provider?
+   - Create a `Model`.
+2. Is it an API response envelope or pagination wrapper?
+   - Create a `ResponseModel`, reusing SDK contracts when possible.
+3. Is it only for assembling or displaying UI data?
+   - Create an `Entity` or `ViewData` class.
+4. Is it a helper, service, manager, configuration, or request parameter?
+   - Create a focused Plain Class.
+5. Does it define reusable behavior without implementation?
+   - Create an interface or abstract contract.
+6. Is it a request or feature transition?
+   - Create a State class and follow the Cubit rules.
 
-Only after identifying its responsibility should the class be created.
-
----
-
-# 8. Response Models
-
-## Purpose
-
-Response Models wrap API responses.
-
-They are NOT business entities.
-
-They organize:
-
-- response data
-- pagination
-- metadata
-
-Examples:
-
-dart
-OrdersResponseModel
-ProductsResponseModel
-CategoriesResponseModel
-
+Only create the class after its owner, folder, file, and serialization needs
+are clear.
 
 ---
 
-## Naming
+## 14. Verification Checklist
 
-File:
+Before adding or changing a class:
 
-txt
-*_response_model.dart
-
-
-Class:
-
-txt
-SomethingResponseModel
-
-
----
-
-## Responsibilities
-
-Response Models should:
-
-- parse API response envelopes
-- expose parsed data
-- expose pagination if available
-- implement response contracts when needed
-
-They should NOT contain business logic.
+- [ ] Its responsibility is classified.
+- [ ] Its owner is clear: Core, shared model, or feature.
+- [ ] It is in the narrowest correct folder.
+- [ ] It has one independent public class per file.
+- [ ] A suitable `backend_sdk` contract was reused when available.
+- [ ] Serialized Models use the central project parsing helpers.
+- [ ] Optional fields preserve nullability correctly.
+- [ ] Nested objects and collections avoid unchecked casts.
+- [ ] Provider-specific mapping stays in the DataSource boundary.
+- [ ] API, Supabase, and Cache use the same Model when their data represents
+      the same feature concept.
+- [ ] `copyWith` and value equality are added when the contract needs them,
+      not by reflex.
+- [ ] Models do not import or depend on Flutter presentation types.
+- [ ] No state side effects or UI logic were added to a Model.
+- [ ] Tests cover parsing, malformed input, nested values, collections, and
+      pagination when applicable.
 
 ---
 
-## Generic Response Contracts
-
-Response Models should implement the appropriate base contract.
-
-Single object response:
-
-dart
-implements LoadableResponse<UserModel>
-
-
-Paginated response:
-
-dart
-implements PaginatedResponse<List<OrderModel>, OrdersResponseModel>
-
-
-Do not create custom interfaces when one of the shared response contracts already fits the use case.
-
----
-
-## Data Exposure Rule
-
-Every Response Model exposes its parsed data through:
-
-dart
-data
-
-
-Example:
-
-dart
-@override
-final List<OrderModel> data;
-
-
-or
-
-dart
-@override
-OrderDetailsModel? get data => this;
-
-
-This allows generic widgets and repositories to consume responses uniformly.
-
----
-
-## Pagination Compatibility Rule
-
-All paginated responses must remain compatible with the shared pagination engine.
-
-Therefore every paginated response must implement:
-
-dart
-copyWithPagination(...)
-
-
-without changing its signature.
-
----
-
-## Required Interfaces
-
-Single responses should implement:
-
-dart
-LoadableResponse<T>
-
-
-Paginated responses should implement:
-
-dart
-PaginatedResponse<T, Self>
-
-
-Example:
-
-dart
-class OrdersResponseModel
-    implements
-        PaginatedResponse<List<OrderModel>, OrdersResponseModel>
-
-
----
-
-## Wrapper Rule
-
-Response Models are wrappers.
-
-Example:
-
-json
-{
-  "data": {
-    "data": [...],
-    "pagination": {...}
-  }
-}
-
-
-The wrapper is responsible for extracting:
-
-- data
-- pagination
-
-and nothing more.
-
----
-
-## Pagination Rule
-
-Paginated responses must expose:
-
-dart
-pagination
-
-
-using:
-
-dart
-PaginationModel
-
-
----
-
-## copyWithPagination Rule
-
-Every paginated response should expose:
-
-dart
-copyWithPagination(...)
-
-
-This is required for reusable pagination logic.
-
-Example:
-
-dart
-copyWithPagination({
-    required List<dynamic> data,
-    required PaginationModel? pagination,
-})
-
-
----
-
-## Parsing Rule
-
-Response Models should also use Playx parsing helpers.
-
-Correct:
-
-dart
-final response = asMapOr(
-  json,
-  'data',
-  fallback: json,
-);
-
-
-Avoid direct json access whenever possible.
-
----
-
-# 9. Base Response Contracts
-
-## Purpose
-
-Base contracts define the common architecture shared by response models.
-
-They should only declare behavior.
-
-They should never contain parsing logic.
-
----
-
-## LoadableResponse
-
-Represents any response containing data.
-
-Example:
-
-dart
-abstract interface class LoadableResponse<T> {
-  T? get data;
-}
-
-
----
-
-## PaginatedResponse
-
-Represents paginated responses.
-
-It extends:
-
-dart
-LoadableResponse
-
-
-and additionally exposes:
-
-- pagination
-- copyWithPagination()
-
-Example:
-
-dart
-abstract interface class PaginatedResponse<T, Self>
-
-
----
-
-## Rules
-
-Base contracts:
-
-- should remain generic
-- should not know concrete models
-- should not contain business logic
-- should only expose required APIs
-
----
-
-## Interface Responsibility
-
-Base contracts describe behavior only.
-
-They should never:
-
-- parse json
-- contain business logic
-- know feature models
-- know API structure
-
-They exist solely to define reusable contracts shared across the project.
-
----
-
-# 10. Pagination Classes
-
-## PaginationModel
-
-Represents pagination metadata returned by the backend.
-
-Example fields:
-
-- total
-- count
-- perPage
-- currentPage
-- totalPages
-
----
-
-## Rules
-
-PaginationModel is considered a Data Model.
-
-Therefore it should contain:
-
-- fromJson
-- toJson
-- copyWith
-
-It should use Playx parsing helpers.
-
----
-
-## Computed Properties
-
-PaginationModel may expose convenience getters.
-
-Example:
-
-dart
-bool get hasNext =>
-    currentPage < totalPages;
-
-
-Computed values are encouraged when they improve readability.
-
----
-
-## PaginationParams
-
-Represents request parameters.
-
-Example:
-
-dart
-PaginationParams(
-    page: 2,
-    perPage: 20,
-)
-
-
----
-
-## Rules
-
-PaginationParams is NOT a Data Model.
-
-It is a request helper.
-
-It may contain:
-
-- toMap()
-- copyWith()
-
-It does NOT require:
-
-- fromJson
-- Equatable
-- serialization from backend
-
----
-
-## PaginationModel Rules
-
-PaginationModel is treated exactly like any other Data Model.
-
-It should contain:
-
-- const constructor
-- fromJson
-- toJson
-- copyWith
-
-It does not need additional response logic.
-
----
-
-## PaginationParams Rules
-
-PaginationParams represents request parameters only.
-
-It is considered a Plain Class.
-
-Allowed:
-
-- copyWith
-- toMap
-
-Not required:
-
-- fromJson
-- Equatable
-- backend serialization
-
----
-
-# 11. Generic Data Wrappers
-
-Sometimes the backend returns only raw data.
-
-Instead of creating unnecessary wrapper models, use generic wrappers.
-
-Examples:
-
-dart
-ListData<T>
-
-
-dart
-SingleData<T>
-
-
-These classes should simply expose:
-
-dart
-data
-
-
-through:
-
-dart
-LoadableResponse<T>
-
-
-No additional logic should exist.
-
----
-
-## Wrapper Responsibility
-
-Generic wrappers exist only to standardize API return types.
-
-Examples:
-
-dart
-SingleData<T>
-
-
-dart
-ListData<T>
-
-
-They should never contain:
-
-- business logic
-- parsing logic
-- pagination logic
-
-They simply expose:
-
-dart
-data
-
-
-through `LoadableResponse<T>`.
-
----
-
-# 12. Base State Classes
-
-## Purpose
-
-Base State classes centralize shared request behavior.
-
-Example:
-
-dart
-RequestState
-
-
----
-
-## Responsibilities
-
-Base states may contain:
-
-- request status
-- message
-- callbacks
-- shared side effects
-
-They should eliminate duplicated state handling across features.
-
----
-
-## Rules
-
-Base State classes:
-
-- should be abstract
-- should not depend on feature-specific models
-- should expose reusable request behavior
-- may trigger centralized side effects
-
----
-
-## Toast Rule
-
-Shared request states should use centralized components.
-
-Example:
-
-dart
-AppToast.showToast(...)
-
-
-Never recreate toast behavior inside feature states.
-
----
-
-## RequestStatus Rule
-
-Request lifecycle should be represented using:
-
-dart
-RequestStatus
-
-
-Typical values:
-
-- loading
-- success
-- failure
-
-Avoid creating custom status implementations per feature.
-
----
-
-## Shared Request Behavior
-
-Base state classes are allowed to centralize common request handling.
-
-Typical shared responsibilities include:
-
-- displaying success messages
-- displaying failure messages
-- invoking completion callbacks
-- invoking retry callbacks
-
-This prevents every feature from reimplementing the same request lifecycle.
-
----
-
-## Feature Independence Rule
-
-Base state classes must remain feature-agnostic.
-
-They must never depend on:
-
-- ProductModel
-- OrderModel
-- UserModel
-
-or any other feature-specific type.
-
-Only shared request behavior belongs here.
-
----
-
-# 13. Architecture Decision Tree
-
-Before creating any class, determine its responsibility.
-
-| Purpose | Class Type |
-|----------|------------|
-| Backend object | Data Model |
-| API wrapper | Response Model |
-| UI representation | Entity |
-| Helper / Service | Plain Class |
-| Shared response behavior | Base Contract |
-| Shared request behavior | Base State |
-
----
-
-# 14. Final Philosophy
-
-Every class must have exactly one architectural responsibility.
-
-The AI should always classify a class before creating it.
-
-Never force every class to behave like a Model.
-
-Instead:
-
-- Models represent backend data.
-- Response Models wrap backend responses.
-- Entities represent UI.
-- Plain Classes provide logic.
-- Base Contracts define reusable APIs.
-- Base State Classes centralize shared request behavior.
-
-Keeping these responsibilities separated ensures a clean, scalable, and predictable architecture.
+## 15. Final Philosophy
+
+Models represent provider data. Response Models standardize transport results.
+Entities represent UI data. Plain Classes provide focused behavior. Contracts
+define reusable APIs. States describe feature transitions.
+
+Keep each responsibility in its own class and file, reuse the current project
+parsing and SDK contracts, and introduce additional layers only when they solve
+a real architectural problem.
