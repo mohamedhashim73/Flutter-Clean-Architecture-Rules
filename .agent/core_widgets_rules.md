@@ -1,1688 +1,390 @@
-# Core Scroll Widgets Rules
+# Core Widgets Architecture Rules
 
-## File Path
+This document defines how shared widgets in `lib/core/widgets/` are selected,
+used, extended, and kept independent from feature business logic.
 
-txt
-lib/core/components/custom_listview_widgets/custom_listview_widget.dart
+Core widgets provide reusable presentation behavior. They do not own feature
+data, API calls, cache policy, Cubit business logic, or navigation decisions.
 
+Related rules:
 
----
-
-# Overview
-
-This file contains the centralized repeated-items rendering system for the entire application.
-
-Whenever the UI needs to display repeated data, developers must first check this file before creating any custom implementation.
-
-The widgets in this file are responsible for:
-
-- list rendering
-- grid rendering
-- horizontal scrolling
-- pagination
-- shimmer lists
-- empty-aware rendering
-- loading-more rendering
-
-The goal is to keep all scrolling behavior centralized and consistent across the project.
+- `ui_architecture_rules.md` — page composition, layout, and responsiveness.
+- `shimmer_ui_rules.md` — detailed shimmer and skeleton design.
+- `cubit_states_architecture.md` — state, builder, and listener behavior.
+- `cache_and_local_storage_rules.md` — cache ownership and data flow.
 
 ---
 
-# Shared Widget Adoption Rule
+## 1. Current Core Widget Location
 
-When a core widget already provides the required behavior, use it directly
-instead of recreating its underlying Flutter primitive in feature code.
+Shared widgets currently live under:
 
-Do not create a feature wrapper that only renames a core widget or forwards the
-same parameters unchanged. A feature wrapper is appropriate when it composes a
-core widget into a feature-specific layout, adds feature-specific semantics or
-behavior, or adapts feature data to the core widget's API.
+```text
+lib/core/widgets/
+```
 
-If the missing capability is broadly useful across features, evolve the core
-widget with an intentional API and backward-compatible defaults. If it is
-specific to one feature, keep that behavior in the feature wrapper rather than
-expanding the core widget for a single use case.
+The shared export file is:
 
----
+```text
+lib/core/widgets/widgets.dart
+```
 
-# Shared Widget and Theme Evolution Rule
-
-Do not change a shared widget or global theme solely to match a local feature
-mock. A shared change is appropriate when it is an intentional design-system
-decision or introduces a broadly reusable capability; it does not need to
-already appear in multiple features.
-
-Before changing a shared default, review its current consumers and relevant
-states, including responsive layouts, accessibility, light and dark themes,
-loading, disabled, error, and empty states. Preserve a backward-compatible
-default when the new appearance is not required everywhere.
-
-For a feature-specific requirement, use a feature wrapper or a narrowly scoped
-variant. Add a generic shared parameter or variant only when it has a clear
-meaning beyond the originating feature.
+It may use `part` directives for the existing library organization, but every
+independent public class should still have one clear source-file owner. New
+code must not add unrelated classes to an existing implementation file merely
+because that file is already exported through a `part` directive.
 
 ---
 
-# 1. Available Widgets
+## 2. Available Core Widgets
 
-| Widget | Use Case |
-|---------|----------|
-| `CustomListviewWidget` | Normal vertical lists |
-| `PaginatedListviewWidget` | Vertical pagination |
-| `CustomHorizontalSingleChildScrollWidget` | Horizontal scrolling |
-| `PaginatedHorizontalSingleChildScrollWidget` | Horizontal pagination |
-| `CustomAlignedGridWidget` | Grid layouts |
-| `ShimmerListViewWidget` | Shimmer-only rendering |
+Use the actual shared widgets that exist in the Base project:
 
----
+| Area | Available widgets / entry points |
+|---|---|
+| Lists and grids | `CustomListviewWidget`, `PaginatedListviewWidget`, `CustomHorizontalSingleChildScrollWidget`, `PaginatedHorizontalListviewWidget`, `PaginatedHorizontalSingleChildScrollWidget`, `CustomAlignedGridWidget`, `ShimmerListViewWidget` |
+| Buttons | `BtnWidget`, `CustomBtnWidget`, `TextBtnWidget`, `IconBtnWidget` |
+| Inputs | `TxtFieldWidget`, `SearchTextFieldWidget`, `PinCodeTxtFieldWidget`, `DropDownBtnWidget<T>` |
+| Images | `CustomImage` |
+| Dialogs | `showAdaptiveDialogWidget`, `AskColumnWidget`, `DialogContentWidget` |
+| Feedback | `AppToast.showToast` |
+| Data rendering | `DataStateBuilderWidget`, `LoadingViewWidget`, `EmptyViewWidget`, `ErrorViewWidget` |
+| Shimmer | `ShimmerItemWidget`, `ShimmerListViewWidget` |
+| Small composition helpers | `WidgetSwitcher`, `ConditionalPadding`, `ConditionalFlexWidget`, `ConditionalRefreshIndicator`, `StackWidget`, `SwitchTileWidget`, `CustomExpansionListTileWidget` |
+| Action feedback | `ActionStateListenerWidget<B, S>` |
 
-# 2. Widget Selection Rules
-
-Always choose the widget based on the rendering behavior rather than rebuilding the scroll implementation manually.
-
----
-
-## 2.0 Scroll Container Selection
-
-Choose the scroll container according to content and scrolling behavior:
-
-* repeated, dynamic, paginated, or grid data → use the applicable shared list,
-  pagination, or grid widget in this file
-* short, bounded static content such as a form or settings section →
-  `SingleChildScrollView` with a `Column` is acceptable when it is clearer
-* sliver composition, a collapsible app bar, or mixed scrolling sections → use
-  `CustomScrollView`
-
-Set scroll padding explicitly so that safe-area and layout spacing are
-intentional. Each viewport should have one vertical scroll owner. Do not nest
-vertical scroll views unless the design deliberately uses a supported nested or
-sliver scrolling structure with defined constraints.
+Do not document or require a Core widget that does not exist. A new shared
+widget may be added only after confirming that its behavior is reusable across
+features.
 
 ---
 
-## 2.1 Normal Vertical Lists
+## 3. Shared Widget Adoption
 
-Use:
+Before creating a feature widget, check whether a Core widget already provides
+the required behavior.
 
-dart
-CustomListviewWidget
+Use the Core widget when it matches the feature's need. Do not recreate the
+same loading, button, image, input, dialog, list, or feedback behavior in a
+Feature.
 
+Do not create a Feature wrapper that only renames a Core widget or forwards the
+same parameters. A Feature wrapper is valid when it:
 
-For:
+- composes a Core widget into a meaningful Feature layout;
+- adds Feature-specific semantics or presentation behavior;
+- maps Feature data into a Core widget contract;
+- owns a layout that is not reusable globally.
 
-- normal lists
-- separated lists
-- cached lists
-- API data
-- Firebase data
-- local collections
-
----
-
-## 2.2 Vertical Pagination
-
-Use:
-
-dart
-PaginatedListviewWidget
-
-
-For:
-
-- infinite scrolling
-- load more
-- API pagination
-- Firebase pagination
-- cursor-based pagination
-
-The widget already handles:
-
-- scroll controller
-- loading-more indicator
-- last-item detection
-
-Do not recreate pagination behavior manually.
+Do not force a Core widget when its API does not fit the required behavior. A
+Flutter primitive is allowed when no existing Core widget provides the needed
+semantics, accessibility, layout, or interaction.
 
 ---
 
-## 2.3 Horizontal Lists
+## 4. Core Widget Responsibilities
 
-Use:
+Core widgets may own:
 
-dart
-CustomHorizontalSingleChildScrollWidget
+- shared visual styling and theme defaults;
+- reusable layout behavior;
+- loading and disabled presentation;
+- common input behavior and validation presentation;
+- shared image loading and fallback presentation;
+- common dialog, toast, and empty/error/loading presentation;
+- reusable scrolling and list mechanics.
 
+Core widgets must not own:
 
-For:
+- API, Supabase, or cache access;
+- Repository or DataSource calls;
+- feature business decisions;
+- Cubit creation or disposal;
+- feature navigation policy;
+- mutation of feature data;
+- provider-specific error parsing.
 
-- categories
-- cards
-- quick actions
-- horizontal products
-- stories
-- tags
+Callbacks supplied by a Feature may notify its owner of a user interaction.
+The Core widget must not decide what that callback means.
 
 ---
 
-## 2.4 Horizontal Pagination
+## 5. Lists, Grids, and Scrolling
+
+### 5.1 Selection
+
+Choose the shared list or grid according to rendering behavior:
+
+- normal repeated vertical content → `CustomListviewWidget`;
+- vertical load-more rendering → `PaginatedListviewWidget`;
+- horizontal repeated content → `CustomHorizontalSingleChildScrollWidget`;
+- horizontal load-more rendering → the applicable paginated horizontal widget;
+- grid content → `CustomAlignedGridWidget`;
+- shimmer-only repeated placeholders → `ShimmerListViewWidget`.
+
+The Cubit or Repository owns pagination decisions and data loading. The list
+widget only renders the supplied items and exposes the needed scroll callbacks
+or controller behavior.
+
+### 5.2 Scroll Ownership
+
+- A screen should have one clear vertical scroll owner.
+- Avoid nested vertical scrollables unless constraints and ownership are
+  intentional.
+- Use `SingleChildScrollView` for short bounded content such as a form when it
+  is clearer than a list widget.
+- Use `CustomScrollView` when the page genuinely needs slivers or mixed
+  scrolling sections.
+- Do not put API calls, pagination triggers, or cache writes inside item
+  builders.
+
+### 5.3 Manual Rendering
+
+Do not recreate a shared behavior manually when a matching Core widget exists.
+However, these are valid when the content is static or the Core API does not
+fit:
+
+- a small static `Column` or `Row`;
+- a custom sliver composition;
+- a one-off layout with different semantics;
+- a primitive list used for a specialized interaction not supported by the
+  shared widget.
+
+The rule prevents duplicated behavior; it does not ban Flutter primitives.
+
+---
+
+## 6. Buttons and Interactive Controls
+
+### 6.1 Buttons
 
 Use:
 
-dart
-PaginatedHorizontalSingleChildScrollWidget
+- `BtnWidget` for standard app buttons and loading/disabled states;
+- `CustomBtnWidget` when the entire button child is custom;
+- `TextBtnWidget` for text-only actions;
+- `IconBtnWidget` for icon-only actions.
 
+Core button widgets should centralize visual defaults, loading presentation,
+disabled presentation, spacing, and tap forwarding.
 
-For horizontally paginated content.
+Feature code supplies the title, icon, child, and callback. Business logic
+stays in the Cubit or owning layer.
 
----
-
-## 2.5 Grid Rendering
-
-Use:
-
-dart
-CustomAlignedGridWidget
-
-
-For:
-
-- products
-- dashboard cards
-- categories
-- galleries
-- responsive grids
-
-Do not use:
-
-dart
-GridView.builder
-
-
-or
-
-dart
-AlignedGridView
-
-
-directly inside feature widgets.
-
----
-
-## 2.6 Shimmer Lists
-
-If the whole section is loading placeholders only, use:
-
-dart
-ShimmerListViewWidget
-
-
-instead of manually generating shimmer items.
-
----
-
-# 3. Decision Table
-
-| Situation | Widget |
-|-----------|--------|
-| Vertical list | `CustomListviewWidget` |
-| Horizontal list | `CustomHorizontalSingleChildScrollWidget` |
-| Grid | `CustomAlignedGridWidget` |
-| Vertical pagination | `PaginatedListviewWidget` |
-| Horizontal pagination | `PaginatedHorizontalSingleChildScrollWidget` |
-| Shimmer list | `ShimmerListViewWidget` |
-
----
-
-# 4. Forbidden Manual Rendering
-
-Do NOT manually implement repeated-item rendering.
-
-Forbidden examples:
-
-dart
-ListView.builder(...)
-
-
-dart
-ListView.separated(...)
-
-
-dart
-GridView.builder(...)
-
-
-dart
-AlignedGridView(...)
-
-
-dart
-children: items.map(...)
-
-
-dart
-List.generate(...)
-
-
-If a suitable core widget already exists, it must be used.
-
----
-
-# 5. Feature Extraction Rule
-
-Pages should never contain low-level scrolling logic.
-
-Instead of:
-
-txt
-Page
- ├── ListView.builder
- ├── GridView.builder
- ├── Pagination
- └── Empty handling
-
-
-Prefer:
-
-txt
-Page
- ├── Header
- ├── Filters
- ├── ItemsSection
- └── Footer
-
-
-Then let `ItemsSection` internally use the appropriate core scroll widget.
-
----
-
-# 6. Default Parameters Rule
-
-Do not pass parameters that already match their default values.
-
-Wrong:
-
-dart
-CustomListviewWidget(
-  shrinkWrap: false,
-  shimmerShownCondition: false,
-  shimmerCount: 6,
-  length: items.length,
-)
-
-
-Correct:
-
-dart
-CustomListviewWidget(
-  length: items.length,
-)
-
-
-Only pass a parameter when it:
-
-- changes the default behavior
-- is required
-- is dynamic
-- improves readability
-
----
-
-# 7. Cached Data Rule
-
-These widgets are rendering widgets only.
-
-They must NOT decide:
-
-- loading
-- success
-- failure
-- empty
-
-Those decisions belong to:
-
-- `RequestState`
-- `DataStateBuilderWidget`
-
-The list widget simply renders the provided items.
-
-If cached data already exists, the UI should continue rendering the existing list while a refresh is running instead of rebuilding an empty list.
-
----
-
-# 8. Separation of Responsibilities
-
-The responsibilities are divided as follows:
-
-**Cubit**
-
-- fetches data
-- caches data
-- updates models
-- emits `RequestState`
-
-**DataStateBuilderWidget**
-
-- decides loading/error/empty/success
-- handles retry
-- keeps cached data visible during refresh
-
-**CustomListviewWidget**
-
-- renders the actual list only
-
-Each layer has a single responsibility.
-
----
-
-# 9. Final Rule
-
-Before implementing any repeated-items UI, always check:
-
-txt
-lib/core/components/custom_listview_widgets/custom_listview_widget.dart
-
-
-If one of the existing widgets matches the required behavior, it must be used.
-
-Do not recreate scrolling, pagination, shimmer, or grid behavior manually.
-
-# Core Image Widget Rule
-
-## File Path
-
-txt
-lib/core/widgets/custom_image_widget/custom_image.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-CustomImage
-
-
-for **all image rendering** across the application.
-
-This widget is the application's centralized image abstraction layer.
-
-It should be the only place responsible for handling different image sources and image rendering behavior.
-
----
-
-# Responsibilities
-
-`CustomImage` should handle image rendering regardless of the source.
-
-Supported sources include:
-
-- asset images
-- network images
-- svg images
-- memory images
-- file images
-- placeholders
-- fallback images
-- future image types
-
-Feature UI should never care about the underlying implementation.
-
----
-
-# Rule
-
-Never render images directly inside feature code.
-
-Do NOT use:
-
-dart
-Image.asset(...)
-
-
-dart
-Image.network(...)
-
-
-dart
-Image.file(...)
-
-
-dart
-Image.memory(...)
-
-
-dart
-CachedNetworkImage(...)
-
-
-dart
-SvgPicture(...)
-
-
-inside pages or feature widgets.
-
----
-
-# Why
-
-Centralizing image rendering provides:
-
-- consistent UI
-- reusable image behavior
-- centralized placeholder handling
-- centralized error handling
-- easier migration between image packages
-- easier caching improvements
-- cleaner feature code
-
----
-
-# Feature Responsibility
-
-Feature widgets should only provide:
-
-- image source
-- fit (if needed)
-- dimensions (if needed)
-
-Everything else should remain inside `CustomImage`.
-
----
-
-# Final Rule
-
-Before rendering any image, always check:
-
-txt
-lib/core/widgets/custom_image_widget/custom_image.dart
-
-
-and use:
-
-dart
-CustomImage
-
-
-instead of creating image widgets manually.
-
----
-
-# Core Adaptive Dialog Rule
-
-## File Path
-
-txt
-lib/core/components/custom_dialogs_widget/adaptive_dialog_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-showAdaptiveDialogWidget(...)
-
-
-for all confirmation and adaptive dialogs.
-
-This is the centralized dialog system.
-
----
-
-# Rule
-
-Do NOT directly use:
-
-dart
-showDialog(...)
-
-
-dart
-showCupertinoDialog(...)
-
-
-dart
-AlertDialog(...)
-
-
-dart
-CupertinoAlertDialog(...)
-
-
-inside feature code.
-
----
-
-# Responsibilities
-
-The dialog system should centralize:
-
-- platform adaptation
-- styling
-- spacing
-- actions
-- animations
-- barrier behavior
-
-Feature code should only provide dialog content.
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-showAdaptiveDialogWidget(...)
-
-
----
-
-# Core Bottom Sheet Rule
-
-## File Path
-
-txt
-lib/core/components/custom_dialogs_widget/bottom_sheet_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-AppBottomSheetWithChild(...).showAppBottomSheet()
-
-
-for all bottom sheet presentations.
-
----
-
-# Rule
-
-Do NOT directly use:
-
-dart
-showModalBottomSheet(...)
-
-
-or manually recreate bottom sheet styling.
-
----
-
-# Responsibilities
-
-The bottom sheet should centrally handle:
-
-- safe area
-- keyboard insets
-- drag behavior
-- modal behavior
-- animations
-- padding
-- shape
-- background
-
-Feature code should only provide:
-
-dart
-child:
-
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-AppBottomSheetWithChild(...).showAppBottomSheet()
-
-
----
-
-# Core Toast Rule
-
-## File Path
-
-txt
-lib/core/components/custom_dialogs_widget/show_toast.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-AppToast.showToast(...)
-
-
-for all lightweight user feedback.
-
----
-
-# Rule
-
-Do NOT directly use:
-
-dart
-SnackBar(...)
-
-
-dart
-ScaffoldMessenger
-
-
-or custom overlay implementations.
-
----
-
-# Responsibilities
-
-The toast system should centralize:
-
-- appearance
-- positioning
-- duplicate prevention
-- animations
-- auto-dismiss
-- success/error/info styles
-
----
-
-# Preferred Architecture
-
-Toast triggering should preferably happen from:
-
-- Cubits
-- States
-- centralized side-effect handlers
-
-instead of UI widgets.
-
----
-
-# Final Rule
-
-Before showing any lightweight feedback, always use:
-
-dart
-AppToast.showToast(...)
-
-
-instead of implementing custom feedback behavior.
-
-`markdown id="gm8xq2"
-# Core Button Widgets Rule
-
-## File Path
-
-txt
-lib/core/components/btn_widgets/btn_widget.dart
-
-
----
-
-# Purpose
-
-Use the core button widgets for **all clickable actions** across the application.
-
-This file is the centralized button abstraction layer.
-
----
-
-# Available Widgets
-
-| Use Case | Widget |
-|----------|--------|
-| Standard app button | `BtnWidget` |
-| Fully custom child | `CustomBtnWidget` |
-| Text-only action | `TextBtnWidget` |
-| Icon-only action | `IconBtnWidget` |
-
----
-
-# Main Button Rule
-
-Use:
-
-dart
-BtnWidget
-
-
-For:
-
-- submit buttons
-- confirm buttons
-- save buttons
-- authentication buttons
-- loading buttons
-- disabled buttons
-- buttons with icons
-
----
-
-# Custom Button Rule
-
-Use:
-
-dart
-CustomBtnWidget
-
-
-when the entire button UI is custom.
-
----
-
-# Text Button Rule
-
-Use:
-
-dart
-TextBtnWidget
-
-
-For:
-
-- resend code
-- forgot password
-- inline actions
-- secondary actions
-
----
-
-# Icon Button Rule
-
-Use:
-
-dart
-IconBtnWidget
-
-
-For:
-
-- back
-- close
-- delete
-- edit
-- more
-- favorite
-- settings
-
----
-
-# Forbidden
-
-Do NOT directly use:
-
-dart
-ElevatedButton(...)
-
-
-dart
-FilledButton(...)
-
-
-dart
-OutlinedButton(...)
-
-
-dart
-TextButton(...)
-
-
-dart
-IconButton(...)
-
-
-dart
-GestureDetector(...)
-
-
-dart
-InkWell(...)
-
-
-when one of the core button widgets already satisfies the use case.
-
----
-
-# Responsibilities
-
-Core button widgets should centralize:
-
-- loading
-- disabled state
-- animations
-- colors
-- spacing
-- typography
-- radius
-- tap behavior
-
-Feature widgets should only provide:
-
-- callback
-- title
-- icon
-- child (when applicable)
-
----
-
-# Default Parameters Rule
-
-Do not pass parameters matching their default values.
-
-Only override behavior intentionally.
-
----
-
-# Final Rule
-
-Always check:
-
-txt
-lib/core/components/btn_widgets/btn_widget.dart
-
-
-before implementing any button.
-
----
-
-# Core Dropdown Widget Rule
-
-## File Path
-
-txt
-lib/core/components/btn_widgets/drop_down_btn_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-DropDownBtnWidget<T>
-
-
-for all dropdown fields.
-
----
-
-# Rule
-
-Never use directly:
-
-dart
-DropdownButton(...)
-
-
-dart
-DropdownButtonFormField(...)
-
-
-or custom dropdown implementations.
-
----
-
-# Responsibilities
-
-The dropdown widget should centralize:
-
-- styling
-- validation
-- menu behavior
-- labels
-- selected value rendering
-
-Feature code should only provide:
-
-- items
-- selected value
-- onChanged
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-DropDownBtnWidget<T>
-
-
----
-
-# Core Text Field Widget Rule
-
-## File Path
-
-txt
-lib/core/components/custom_txt_widgets/text_field_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-TxtFieldWidget
-
-
-for all standard text inputs.
-
----
-
-# Rule
-
-Never use directly:
-
-dart
-TextField(...)
-
-
-dart
-TextFormField(...)
-
-
-inside feature code.
-
----
-
-# Responsibilities
-
-The widget should centralize:
-
-- decoration
-- borders
-- colors
-- validation appearance
-- focus behavior
-- spacing
-- typography
-
-Controllers remain inside Cubits.
-
-Feature UI should only pass the controller.
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-TxtFieldWidget
-
-
----
-
-# Core Search Text Field Widget Rule
-
-## File Path
-
-txt
-lib/core/components/custom_txt_widgets/search_txt_field_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-SearchTextFieldWidget
-
-
-for all search fields.
-
----
-
-# Responsibilities
-
-The widget should centralize:
-
-- search UI
-- clear action
-- search icon
-- styling
-- focus behavior
-
-Search logic belongs to Cubits.
-
-Search controllers also belong to Cubits.
-
----
-
-# Final Rule
-
-Always use:
+Do not use `GestureDetector` as a replacement for a button when a Core button
+already provides the required semantics. `GestureDetector` remains valid for a
+non-button gesture or a deliberate custom interaction.
 
-dart
-SearchTextFieldWidget
+### 6.2 Dropdowns and Fields
 
+Use `DropDownBtnWidget<T>` for a standard shared dropdown and the appropriate
+text-field widget for shared input behavior.
 
-instead of building custom search bars.
+Rules:
 
----
-
-# Core Pin Code Text Field Widget Rule
-
-## File Path
-
-txt
-lib/core/components/custom_txt_widgets/pin_code_txt_field_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-PinCodeTxtFieldWidget
-
-
-for OTP and PIN code inputs.
-
----
-
-# Rule
-
-Never use:
-
-dart
-PinCodeTextField(...)
-
-
-or manually build multiple `TextField`s for OTP input.
-
----
-
-# Responsibilities
-
-This widget should centralize:
-
-- OTP styling
-- code length
-- spacing
-- focus movement
-- RTL/LTR behavior
-- validation appearance
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-PinCodeTxtFieldWidget
-
-
-for verification codes and PIN input.
-`
-
-# Core Data State Builder Widget Rule
-
-## File Path
-
-txt
-lib/core/components/data_state_widgets/data_state_builder_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-DataStateBuilderWidget
-
-
-for **all asynchronous data rendering** across the application.
-
-This widget is the centralized presentation layer for every async operation.
-
-It is responsible only for deciding **what UI should be rendered**, while the Cubit remains responsible for **business logic and data fetching**.
-
----
-
-# Supported Data Sources
-
-This widget should be used with:
-
-- API requests
-- Firebase requests
-- Firebase streams
-- Local cache
-- Pagination
-- Refresh operations
-- Search results
-- Filtered results
-
----
-
-# Responsibilities
-
-`DataStateBuilderWidget` should centralize rendering for:
-
-- loading
-- success
-- empty
-- failure
-- retry
-- shimmer
-- cached data during refresh
-
-Feature widgets should never duplicate these rendering decisions.
-
----
-
-# Required Architecture
-
-The flow must always be:
-
-txt
-Cubit
-    ↓
-RequestState<T>
-    ↓
-DataStateBuilderWidget
-    ↓
-Success / Empty / Error / Loading
-
-
-UI must never inspect request states manually.
-
----
-
-# RequestState Rule
-
-The widget must receive a `RequestState<T>` (or the derived state values) instead of manually checking Cubit states.
-
-The Cubit decides the current state.
-
-The widget decides the current UI.
-
----
-
-# Cached Data Rule
-
-If cached data already exists:
-
-- the previous content should remain visible
-- refreshing should not clear the screen
-- refreshing should not show the empty view
-- refreshing should not flicker between states
-
-Cached data always has higher priority than showing an empty loading screen.
-
----
-
-# Refresh Rule
-
-Refreshing existing data should display the current content while the Cubit updates it in the background.
-
-The widget should not replace valid content with loading UI unless no previous data exists.
-
----
-
-# Retry Rule
-
-Retry behavior should be delegated through:
-
-dart
-onRetry
-
-
-Feature widgets should never create their own retry buttons.
-
----
-
-# Loading Rule
-
-Loading UI should automatically use:
-
-dart
-LoadingViewWidget
-
-
-or a custom shimmer widget when provided.
-
----
-
-# Empty Rule
-
-Empty UI should automatically use:
-
-dart
-EmptyViewWidget
-
-
----
-
-# Error Rule
-
-Failure UI should automatically use:
-
-dart
-ErrorViewWidget
-
-
----
-
-# Forbidden
-
-Do NOT repeat UI logic such as:
-
-dart
-if (state.status == RequestStatus.loading)
-
-
-dart
-if (state.status == RequestStatus.failure)
-
-
-dart
-if (items.isEmpty)
-
-
-dart
-if (state is GetProductsState)
-
-
-inside feature widgets.
-
-All of these belong inside `DataStateBuilderWidget`.
-
----
-
-# Action State Rule — CRITICAL
-
-Do NOT pass action states (states that call `handleActionState()`) to `DataState` without `ActionStateMixin`.
-
-If an action state (e.g. `ToggleBookmarkState`, `CreateOrderActionState`) fails and does NOT have `ActionStateMixin`, `DataState` will treat the failure as a page-level error and replace the entire page UI with an error widget — even though the page data is still valid.
-
-**The correct pattern:**
-
-1. Any action state class that calls `handleActionState()` must also use `with ActionStateMixin`
-2. `DataState` automatically ignores `ActionStateMixin` states for UI rendering
-3. Pages can safely pass `state: state` to `DataState` without filtering — as long as all action states follow rule 1
-
-Wrong (action state without mixin — breaks page UI on failure):
-
-dart
-class ToggleBookmarkState extends HomeStates {
-  ToggleBookmarkState({...}) { handleActionState(); }
-}
+- Controllers and form business state belong to the owning Cubit or form
+  owner, not inside a reusable Core field.
+- A Core field may own short-lived visual focus or formatting behavior that it
+  creates itself, and must dispose resources it owns.
+- Validation presentation may be supplied by the Feature; validation policy
+  belongs to the appropriate business/form owner.
+- Do not add Feature-specific API or cache behavior to an input widget.
 
-
-Right (action state with mixin — page UI is never affected):
-
-dart
-class ToggleBookmarkState extends HomeStates with ActionStateMixin {
-  ToggleBookmarkState({...}) { handleActionState(); }
-}
-
-
-See `cubit_states_architecture.md` section 14 for the full rule.
-
----
-
-# Final Rule
-
-If a UI section depends on asynchronous data, always use:
-
-dart
-DataStateBuilderWidget
-
-
-instead of manually switching between loading, success, empty, and failure widgets.
-
----
-
-# Core Empty View Widget Rule
-
-## File Path
-
-txt
-lib/core/components/data_state_widgets/empty_view_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-EmptyViewWidget
-
-
-for all empty-data screens.
-
-Do not recreate empty placeholders manually.
-
----
-
-# Responsibilities
-
-The widget centralizes:
-
-- illustrations
-- titles
-- descriptions
-- spacing
-- styling
-
----
-
-# Preferred Usage
-
-Normally it should be displayed automatically by:
-
-dart
-DataStateBuilderWidget
-
-
-Only use it directly for standalone empty pages.
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-EmptyViewWidget
-
-
-for empty-state UI.
-
----
-
-# Core Error View Widget Rule
-
-## File Path
-
-txt
-lib/core/components/data_state_widgets/error_view_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-ErrorViewWidget
-
-
-for all failure screens.
-
----
-
-# Responsibilities
-
-The widget centralizes:
-
-- retry button
-- illustrations
-- messages
-- spacing
-- styling
-
----
-
-# Retry Rule
-
-Retry callbacks should be passed into:
-
-dart
-ErrorViewWidget
-
-
-instead of creating custom retry buttons.
-
----
-
-# Preferred Usage
-
-Normally it should be rendered automatically through:
-
-dart
-DataStateBuilderWidget
-
-
----
-
-# Final Rule
-
-Always use:
-
-dart
-ErrorViewWidget
-
-
-for failure UI.
-
----
-
-# Core Loading View Widget Rule
-
-## File Path
-
-txt
-lib/core/components/data_state_widgets/loading_view_widget.dart
-
-
----
-
-# Purpose
-
-Use:
-
-dart
-LoadingViewWidget
-
-
-for all loading UI.
-
 ---
 
-# Responsibilities
+## 7. Images, Dialogs, and Feedback
 
-The widget centralizes:
+### 7.1 Images
 
-- loading indicators
-- inline loading
-- full-screen loading
-- section loading
+Use `CustomImage` when the shared asset/network/SVG behavior fits the need.
+It centralizes common sizing, fit, radius, shimmer background, and image
+fallback behavior.
 
----
-
-# Button Loading
-
-If a button supports loading internally (such as `BtnWidget`), use that support instead of replacing its child manually.
-
----
-
-# Preferred Usage
+Do not make `CustomImage` decide Feature-specific placeholders, permissions,
+or remote data policy. A Feature-specific image composition may wrap it.
 
-Loading UI should usually be displayed through:
+### 7.2 Dialogs
 
-dart
-DataStateBuilderWidget
+Use `showAdaptiveDialogWidget` and the shared dialog content widgets for common
+confirmation and adaptive dialog behavior.
 
+Feature code supplies content and callbacks. Dialog helpers must not perform
+API calls or own Feature business logic.
 
-rather than directly.
-
----
+Create a custom dialog when the interaction or layout is genuinely different;
+do not duplicate the adaptive dialog implementation for a small style change.
 
-# Final Rule
+### 7.3 Toasts
 
-Always use:
+Use `AppToast.showToast` from the shared feedback path.
 
-dart
-LoadingViewWidget
+Action feedback is triggered by `ActionStateListenerWidget`, which calls the
+existing `RequestState.handleActionState` contract for terminal action states.
 
+Rules:
 
-instead of manually building progress indicators.
+- Do not show a toast from a State constructor.
+- Do not show a toast from a widget `build` method.
+- Do not duplicate overlay or Snackbar implementations in Features.
+- `onTap` belongs to the visible feedback interaction; it is not an automatic
+  success callback.
 
 ---
 
-# Core Shimmer Item Widget Rule
+## 8. DataStateBuilderWidget
 
-## File Path
+`DataStateBuilderWidget` is an optional rendering helper for data screens. It
+currently receives a resolved `DataState`, not a raw Cubit State.
 
-txt
-lib/core/components/shimmer_widgets/shimmer_item_widget.dart
+Use it when a screen benefits from shared loading, success, empty, error,
+refresh, and shimmer rendering. Do not force it onto a screen that has no data
+loading or needs a different layout.
 
+It may render:
 
----
-
-# Purpose
+- `LoadingViewWidget` or a supplied shimmer;
+- the success child;
+- `EmptyViewWidget` when successful data is empty;
+- `ErrorViewWidget` with an optional retry callback;
+- existing content during refresh when the resolved DataState preserves it.
 
-Use:
+The widget must not:
 
-dart
-ShimmerItemWidget
+- fetch data;
+- decide cache-first or remote-first behavior;
+- call a Repository or DataSource;
+- show action toasts;
+- treat an unrelated action state as a page data request.
 
+### 8.1 Action State Separation
 
-for all shimmer placeholders.
+Action states must not replace the page's data UI.
 
----
+Use one scoped `ActionStateListenerWidget` for terminal action feedback and
+filter action states from page-level builders:
 
-# Responsibilities
+```dart
+buildWhen: (_, current) => current is! ActionStateMixin
+```
 
-The widget centralizes:
+An action button may use a separate narrow `BlocBuilder` or selector to render
+its own loading state.
 
-- shimmer animation
-- placeholder appearance
-- spacing
-- loading skeleton style
+Do not call `handleActionState()` from a State constructor. Do not pass action
+feedback messages into page-level error rendering.
 
 ---
-
-# Composition Rule
 
-Feature-specific shimmer layouts should compose:
+## 9. Loading, Empty, Error, and Shimmer
 
-dart
-ShimmerItemWidget
+Use the existing shared widgets when their presentation fits:
 
+- `LoadingViewWidget` for shared progress presentation;
+- `EmptyViewWidget` for the standard empty state;
+- `ErrorViewWidget` for standard failure and retry presentation;
+- `ShimmerItemWidget` as the base placeholder shell;
+- `ShimmerListViewWidget` for repeated shimmer rendering.
 
-instead of recreating shimmer decorations.
+Detailed skeleton composition and visual matching belong in
+`shimmer_ui_rules.md`.
 
-For shimmer lists, combine it with:
+Rules:
 
-dart
-ShimmerListViewWidget
+- Loading widgets render loading; they do not initiate requests.
+- Empty widgets represent a successful empty result, not a loading or failure
+  state.
+- Error widgets receive a retry callback from the owning layer; they do not
+  create or own the Cubit.
+- Feature shimmer widgets may compose `ShimmerItemWidget` to match the real
+  card's size and structure.
+- Do not replace valid existing content with a full-screen shimmer during a
+  refresh unless the feature explicitly has no previous data.
 
-
 ---
 
-# Final Rule
+## 10. Theme, Accessibility, and Responsive Behavior
 
-Always use:
+Core widgets should use shared theme values and remain usable across the
+supported text directions, screen sizes, and themes.
 
-dart
-ShimmerItemWidget
+Before changing a shared default, check:
 
+- all current consumers;
+- loading, disabled, empty, and error states;
+- light and dark theme behavior when supported;
+- RTL and LTR layout;
+- text scaling and overflow;
+- tap target and semantic behavior;
+- responsive and landscape layouts.
 
-as the application's base shimmer component.
+Do not change a shared widget solely to match one Feature mock. Use a Feature
+composition or a clearly named reusable variant when the behavior is local.
 
 ---
-
-# Core App Scaffold Widget Rule
-
-## File Path
-
-txt
-lib/core/components/others_widgets/custom_scaffold.dart
 
+## 11. Adding or Evolving a Core Widget
 
----
-
-# Purpose
+Add a Core widget only when at least one of these is true:
 
-Use:
+- the behavior is already repeated across Features;
+- the behavior is a clear application-wide design-system primitive;
+- centralizing it prevents inconsistent accessibility or lifecycle behavior;
+- the replacement boundary is intentional and documented.
 
-dart
-AppScaffold
+Before changing or adding one:
 
+1. Search all existing consumers.
+2. Confirm the correct location under `lib/core/widgets/`.
+3. Keep the API focused and avoid feature names in the shared widget.
+4. Preserve existing defaults unless a deliberate migration is planned.
+5. Add or update widget tests for important behavior.
+6. Format, analyze, test, and inspect the affected UI when practical.
 
-as the default scaffold for feature pages.
+Do not expand a Core widget for one Feature's special case. Do not create a
+Core abstraction that only forwards an existing Flutter widget without adding
+shared value.
 
 ---
 
-# Responsibilities
+## 12. Forbidden Patterns
 
-`AppScaffold` should centralize:
+- API, Supabase, cache, or Repository calls inside Core widgets.
+- Cubit creation inside a reusable Core widget.
+- Navigation policy hidden in a generic widget.
+- Toasts from `build`, Models, or State constructors.
+- Duplicate list, pagination, image, input, dialog, or shimmer behavior when
+  an applicable Core widget exists.
+- Feature-specific business naming inside a shared Core widget.
+- Forcing every screen to use `DataStateBuilderWidget`.
+- Treating action loading/failure as page data loading/error.
+- Changing shared defaults to satisfy one Feature without reviewing consumers.
+- Documenting or depending on Core widgets that do not exist.
 
-- Scaffold
-- SafeArea
-- AppBar integration
-- Refresh behavior
-- Shared background
-- Shared spacing
-- Keyboard behavior
-
 ---
-
-# Rule
-
-Do not repeatedly wrap feature pages with:
-
-dart
-Scaffold
-
-
-dart
-SafeArea
 
+## 13. Verification Checklist
 
-dart
-RefreshIndicator
+Before delivering a Core widget change:
 
+- [ ] The widget has one clear reusable responsibility.
+- [ ] The path and export match the actual `lib/core/widgets/` structure.
+- [ ] No Feature, API, cache, Repository, or Cubit dependency was introduced.
+- [ ] Existing Core widgets were checked before adding a duplicate.
+- [ ] The API does not expose unnecessary defaults or internal details.
+- [ ] Owned controllers, focus nodes, subscriptions, and overlays have a clear
+      lifecycle owner.
+- [ ] Data, action, loading, empty, and error states remain separated.
+- [ ] Theme, RTL, accessibility, and responsive behavior were considered.
+- [ ] New independent public classes have clear source-file ownership.
+- [ ] Relevant widget tests were added or updated.
+- [ ] Changed Dart files are formatted and analyzer-clean for new issues.
+- [ ] `git diff --check` passes.
 
-unless the page has a truly custom layout that `AppScaffold` cannot support.
-
 ---
-
-# Final Rule
-
-Every standard application page should start with:
-
-dart
-AppScaffold
-
-
-instead of recreating the page structure manually.
-
-# Final Rule
-
-Every standard application page should start with:
-
-dart
-AppScaffold
 
+## 14. Final Philosophy
 
-instead of recreating the page structure manually.
+Core widgets centralize repeated presentation behavior without becoming a
+second business layer. Reuse them when they fit, extend them only for broadly
+reusable capabilities, and keep Feature-specific data and decisions outside
+the shared UI infrastructure.
