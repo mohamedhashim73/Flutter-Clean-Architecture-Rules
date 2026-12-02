@@ -2,6 +2,7 @@ part of '../widgets.dart';
 
 class AppToast {
   static OverlayEntry? _current;
+  static bool _isShowingToast = false;
 
   static void showToast({
     required String message,
@@ -12,7 +13,9 @@ class AppToast {
     try {
       final overlay = AppRoutes.key.currentState?.overlay;
       if (overlay == null) return;
+      if (_isShowingToast) return;
 
+      _isShowingToast = true;
       if (_current != null) {
         try {
           if (_current!.mounted) _current!.remove();
@@ -41,8 +44,10 @@ class AppToast {
           } catch (_) {}
           _current = null;
         }
+        _isShowingToast = false;
       });
     } catch (e) {
+      _isShowingToast = false;
       LoggingService.showMsg('AppToast Exception: $e');
     }
   }
